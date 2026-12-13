@@ -66,9 +66,17 @@ No PSN account or connection is needed on a PS4. Whether a local account can als
 ### B. Console without jailbreak
 
 **Not tested with this app yet**, but nothing in the protocol depends on the jailbreak: it is only used to read the ID. On a normal console the
-user has to be linked to a PSN account, and the ID is that account's. Two ways to get it, both with chiaki-ng's own tools:
+user has to be linked to a PSN account, and the ID is that account's. Three ways to get it:
 
-**With the chiaki-ng program (easiest).** There is a script for each computer. Copy your line, paste it into the *Terminal* application (on Windows, *Command Prompt*) and press Enter. A menu
+**With a website (easiest).** Open [PSNTools](https://www.psntools.com/psn/checker/), type your PSN name and search. There is nothing to install and no password to type. In the result, under *Account ID*, copy one of these two:
+
+- **Base64 (for Remote Play)**: 12 characters, ending in `=`.
+- **HEX (for Save Wizard)**: the same ID in 16 digits, easier to type with the GamePad. If you get fewer than 16, use the other one.
+
+The long number of 15 to 19 digits does not work. It is a third-party website, not related to this app or to Sony: it sees the name you search for. **Never give it your "NPSSO token"**, which other tools of theirs ask for: it gives
+access to private data of your account, and it is not needed for this.
+
+**With the chiaki-ng program.** If the website does not work or you would rather not use it, there is a script for each computer. Copy your line, paste it into the *Terminal* application (on Windows, *Command Prompt*) and press Enter. A menu
 appears that downloads [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng), opens it and tells you what to press.
 
 Mac with Apple Silicon (M1 or later), macOS 14 or later:

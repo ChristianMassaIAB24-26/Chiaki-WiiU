@@ -65,9 +65,17 @@ En PS4 no hace falta cuenta de PSN ni conexión con PSN. No sabemos si una cuent
 ### B. Consola sin jailbreak
 
 **Todavía no está probado con esta app**, pero nada del protocolo depende del jailbreak: solo sirve para leer el ID. En una consola normal, el usuario tiene que
-estar asociado a una cuenta de PSN, y el ID es el de esa cuenta. Hay dos maneras de sacarlo, las dos con herramientas de chiaki-ng:
+estar asociado a una cuenta de PSN, y el ID es el de esa cuenta. Hay tres maneras de sacarlo:
 
-**Con el programa chiaki-ng (lo más fácil).** Hay un script para cada ordenador. Copia tu línea, pégala en la aplicación *Terminal* (en Windows, en *Símbolo del sistema*) y pulsa Intro. Sale un
+**Con una web (lo más fácil).** Abre [PSNTools](https://www.psntools.com/psn/checker/), escribe tu nombre de PSN y busca. No hay que instalar nada ni poner la contraseña. En el resultado, en *Account ID*, copia uno de estos dos:
+
+- **Base64 (for Remote Play)**: 12 caracteres, acaba en `=`.
+- **HEX (for Save Wizard)**: el mismo ID en 16 cifras, más fácil de escribir con el GamePad. Si te salen menos de 16, usa el otro.
+
+El número largo de 15 a 19 cifras no vale. Es una web de terceros, sin relación con esta app ni con Sony: ve el nombre que buscas. **No le des nunca tu «NPSSO token»**, que piden otras de sus herramientas: da acceso a datos privados
+de tu cuenta y para esto no hace falta.
+
+**Con el programa chiaki-ng.** Si la web no funciona o prefieres no usarla, hay un script para cada ordenador. Copia tu línea, pégala en la aplicación *Terminal* (en Windows, en *Símbolo del sistema*) y pulsa Intro. Sale un
 menú que descarga [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng), lo abre y te dice qué pulsar.
 
 Mac con Apple Silicon (M1 o posterior), macOS 14 o posterior:
