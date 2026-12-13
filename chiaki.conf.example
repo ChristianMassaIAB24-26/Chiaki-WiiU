@@ -1,0 +1,39 @@
+# Este archivo es OPCIONAL: todo se puede hacer desde la app, que crea y actualiza chiaki.conf sola.
+# Si prefieres escribirlo a mano, cópialo como chiaki.conf en esta misma carpeta (sd:/wiiu/apps/chiaki/).
+# Las líneas que empiezan por # se ignoran.
+
+# --- Consola (además de las que la app encuentra sola) ----------------------------
+#host=192.168.1.50
+# ps5 | ps4_10 (PS4 firmware 8.0 o superior) | ps4_9 (7.0 - 7.55) | ps4_8 (anterior a 7.0)
+#target=ps4_10
+
+# --- Cuenta ---------------------------------------------------------------------
+# Vale de las dos maneras: las 16 cifras hexadecimales de Apollo Save Tool...
+#account_id=0123456789abcdef
+# ...o los 12 caracteres en base64 (este ejemplo es el mismo ID que el de arriba).
+#account_id=782riWdFIwE=
+# Solo para ps4_8 (firmware < 7.0): tu ID online.
+#online_id=MiUsuario
+# PIN de 8 cifras de "Añadir dispositivo". Dura unos minutos; con host, account_id y pin la app vincula al abrir.
+#pin=12345678
+
+# --- Imagen, sonido y botones (en la app: botón +) -----------------------------------
+# Resolución: 360, 540, 720 (por defecto) o 1080. FPS: 30 (por defecto) o 60.
+resolution=720
+fps=30
+# Bitrate en kbps; 0 o sin poner = automático según la resolución.
+#bitrate=10000
+audio=1
+# 0: botones por posición (B=Cruz, A=Círculo, Y=Cuadrado, X=Triángulo)
+# 1: botones por nombre   (A=Cruz, B=Círculo, X=Cuadrado, Y=Triángulo)
+swap_buttons=0
+# Código de acceso del usuario de la consola. Sin ponerlo, la app lo pide si hace falta.
+#login_pin=0000
+
+# --- Depuración -------------------------------------------------------------------
+# 1 = escribe chiaki.log en esta carpeta. 2 = además, log detallado (va más lento: solo para buscar fallos).
+#debug=1
+# IP del ordenador que recibe el log UDP (python3 tools/logserver.py). Sin ella no se envía.
+#debug_host=192.168.1.20
+# Forzar (1) o saltar (0) las pruebas al abrir; sin poner, no se hacen.
+#selftest=1

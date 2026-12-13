@@ -1,0 +1,480 @@
+diff --git a/lib/include/chiaki/stoppipe.h b/lib/include/chiaki/stoppipe.h
+index 8011794..c43d78a 100644
+--- a/lib/include/chiaki/stoppipe.h
++++ b/lib/include/chiaki/stoppipe.h
+@@ -23,11 +23,14 @@ typedef struct chiaki_stop_pipe_t
+ {
+ #ifdef _WIN32
+ 	WSAEVENT event;
+-#elif defined(__SWITCH__)
++#elif defined(__SWITCH__) || defined(__WIIU__)
+ 	// due to a lack pipe/event/socketpair
+ 	// on switch env, we use a physical socket
+ 	// to send/trigger the cancel signal
+ 	struct sockaddr_in addr;
++#ifdef __WIIU__
++	volatile int stopped;
++#endif
+ 	// local stop socket file descriptor
+ 	// this fd is audited by 'select' as
+ 	// fd_set *readfds
+diff --git a/lib/include/chiaki/streamconnection.h b/lib/include/chiaki/streamconnection.h
+index 56ec7b6..c73234b 100644
+--- a/lib/include/chiaki/streamconnection.h
++++ b/lib/include/chiaki/streamconnection.h
+@@ -50,6 +50,8 @@ typedef struct chiaki_stream_connection_t
+ 	ChiakiDualSenseEffectIntensity trigger_intensity;
+ 	ChiakiFeedbackSender feedback_sender;
+ 	ChiakiCongestionControl congestion_control;
++	uint64_t corrupt_report_last_ms;
++	ChiakiSeqNum16 corrupt_report_last_start;
+ 	/**
+ 	 * whether feedback_sender is initialized
+ 	 * only if this is true, feedback_sender may be accessed!
+diff --git a/lib/include/chiaki/takion.h b/lib/include/chiaki/takion.h
+index b8e4415..a6511c7 100644
+--- a/lib/include/chiaki/takion.h
++++ b/lib/include/chiaki/takion.h
+@@ -153,6 +153,7 @@ typedef struct chiaki_takion_t
+ 	ChiakiGKCrypt *gkcrypt_remote; // if NULL (default), remote gmacs are IGNORED (!) and everything is expected to be unencrypted
+ 
+ 	ChiakiReorderQueue data_queue;
++	bool data_acked; // something was taken out of data_queue and acknowledged
+ 	ChiakiReorderQueue video_queue;
+ 	bool video_queue_initialized;
+ 	int64_t video_queue_head_wait_start_us;
+diff --git a/lib/src/audio.c b/lib/src/audio.c
+index 3b8d6e9..c5c1937 100644
+--- a/lib/src/audio.c
++++ b/lib/src/audio.c
+@@ -8,7 +8,7 @@
+ #include <netinet/in.h>
+ #endif
+ 
+-#ifdef __SWITCH__
++#if defined(__SWITCH__) || defined(__WIIU__)
+ #include <arpa/inet.h>
+ #endif
+ 
+diff --git a/lib/src/rpcrypt.c b/lib/src/rpcrypt.c
+index 9ea8718..5985609 100644
+--- a/lib/src/rpcrypt.c
++++ b/lib/src/rpcrypt.c
+@@ -2271,7 +2271,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rpcrypt_generate_iv(ChiakiRPCrypt *rpcrypt,
+ 	buf[CHIAKI_RPCRYPT_KEY_SIZE + 6] = (uint8_t)((counter >> 0x08) & 0xff);
+ 	buf[CHIAKI_RPCRYPT_KEY_SIZE + 7] = (uint8_t)((counter >> 0x00) & 0xff);
+ 
+-	uint8_t hmac[CHIAKI_RPCRYPT_KEY_SIZE];
++	uint8_t hmac[32]; // mbedtls writes the whole SHA-256: 16 bytes here overwrote ctx
+ 	unsigned int hmac_len = 0;
+ 
+ 
+diff --git a/lib/src/stoppipe.c b/lib/src/stoppipe.c
+index 697f061..bf843fc 100644
+--- a/lib/src/stoppipe.c
++++ b/lib/src/stoppipe.c
+@@ -2,6 +2,11 @@
+ 
+ #include <chiaki/stoppipe.h>
+ #include <chiaki/sock.h>
++#include <chiaki/time.h>
++
++#ifdef __WIIU__
++#define WIIU_SLICE_MS 20
++#endif
+ 
+ #include <fcntl.h>
+ 
+@@ -19,7 +24,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_init(ChiakiStopPipe *stop_pipe)
+ 	stop_pipe->event = WSACreateEvent();
+ 	if(stop_pipe->event == WSA_INVALID_EVENT)
+ 		return CHIAKI_ERR_UNKNOWN;
+-#elif defined(__SWITCH__)
++#elif defined(__SWITCH__) || defined(__WIIU__)
++#ifdef __WIIU__
++	stop_pipe->stopped = 0;
++#endif
+ 	// currently pipe or socketpare are not available on switch
+ 	// use a custom udp socket as pipe
+ 
+@@ -63,7 +71,7 @@ CHIAKI_EXPORT void chiaki_stop_pipe_fini(ChiakiStopPipe *stop_pipe)
+ {
+ #ifdef _WIN32
+ 	WSACloseEvent(stop_pipe->event);
+-#elif defined(__SWITCH__)
++#elif defined(__SWITCH__) || defined(__WIIU__)
+ 	close(stop_pipe->fd);
+ #else
+ 	close(stop_pipe->fds[0]);
+@@ -75,7 +83,11 @@ CHIAKI_EXPORT void chiaki_stop_pipe_stop(ChiakiStopPipe *stop_pipe)
+ {
+ #ifdef _WIN32
+ 	WSASetEvent(stop_pipe->event);
+-#elif defined(__SWITCH__)
++#elif defined(__SWITCH__) || defined(__WIIU__)
++#ifdef __WIIU__
++	stop_pipe->stopped = 1; // works even if the console does not deliver to 127.0.0.1
++	__sync_synchronize();
++#endif
+ 	// send to local socket (FIXME MSG_CONFIRM)
+ 	sendto(stop_pipe->fd, "\x00", 1, 0,
+ 		(struct sockaddr*)&stop_pipe->addr, sizeof(struct sockaddr_in));
+@@ -117,9 +129,16 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_single(ChiakiStopPipe *sto
+ 			return CHIAKI_ERR_UNKNOWN;
+ 	}
+ #else
++#ifdef __WIIU__
++	// Wait in short slices so the flag is seen when the loopback datagram never arrives.
++	uint64_t wiiu_start = chiaki_time_now_monotonic_ms();
++wiiu_again:
++	if(stop_pipe->stopped)
++		return CHIAKI_ERR_CANCELED;
++#endif
+ 	fd_set rfds;
+ 	FD_ZERO(&rfds);
+-#if defined(__SWITCH__)
++#if defined(__SWITCH__) || defined(__WIIU__)
+ 	// push udp local socket as fd
+ 	int stop_fd = stop_pipe->fd;
+ #else
+@@ -146,6 +165,14 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_single(ChiakiStopPipe *sto
+ 		timeout_s.tv_usec = (timeout_ms % 1000) * 1000;
+ 		timeout = &timeout_s;
+ 	}
++#ifdef __WIIU__
++	uint64_t wiiu_elapsed = chiaki_time_now_monotonic_ms() - wiiu_start;
++	uint64_t wiiu_left = timeout_ms == UINT64_MAX ? UINT64_MAX : (wiiu_elapsed < timeout_ms ? timeout_ms - wiiu_elapsed : 0);
++	bool wiiu_last = wiiu_left <= WIIU_SLICE_MS;
++	timeout_s.tv_sec = 0;
++	timeout_s.tv_usec = (wiiu_last ? (long)wiiu_left : WIIU_SLICE_MS) * 1000;
++	timeout = &timeout_s;
++#endif
+ 
+ 	int r;
+ 	do
+@@ -166,6 +193,12 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_single(ChiakiStopPipe *sto
+ 	if(!CHIAKI_SOCKET_IS_INVALID(fd) && FD_ISSET(fd, write ? &wfds : &rfds))
+ 		return CHIAKI_ERR_SUCCESS;
+ 
++#ifdef __WIIU__
++	if(stop_pipe->stopped)
++		return CHIAKI_ERR_CANCELED;
++	if(!wiiu_last)
++		goto wiiu_again;
++#endif
+ 	return CHIAKI_ERR_TIMEOUT;
+ #endif
+ }
+@@ -176,7 +209,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_connect(ChiakiStopPipe *stop_pipe
+ 	if(r >= 0)
+ 		return CHIAKI_ERR_SUCCESS;
+ 
++#ifdef __WIIU__
++	if(CHIAKI_SOCKET_EINPROGRESS || errno == EWOULDBLOCK || errno == EALREADY)
++#else
+ 	if(CHIAKI_SOCKET_EINPROGRESS)
++#endif
+ 	{
+ 		ChiakiErrorCode err = chiaki_stop_pipe_select_single(stop_pipe, fd, true, timeout_ms);
+ 		if(err != CHIAKI_ERR_SUCCESS)
+@@ -260,11 +297,19 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_reset(ChiakiStopPipe *stop_pipe)
+ #ifdef _WIN32
+ 	BOOL r = WSAResetEvent(stop_pipe->event);
+ 	return r ? CHIAKI_ERR_SUCCESS : CHIAKI_ERR_UNKNOWN;
+-#elif defined(__SWITCH__)
++#elif defined(__SWITCH__) || defined(__WIIU__)
++#ifdef __WIIU__
++	stop_pipe->stopped = 0; // before draining: a stop arriving meanwhile is kept
++	__sync_synchronize();
++#endif
+ 	//FIXME
+ 	uint8_t v;
+ 	int r;
++#ifdef __WIIU__
++	while((r = recvfrom(stop_pipe->fd, &v, sizeof(v), 0, NULL, NULL)) > 0); // aligned, see wiiu_compat.h
++#else
+ 	while((r = read(stop_pipe->fd, &v, sizeof(v))) > 0);
++#endif
+ 	return r < 0 ? CHIAKI_ERR_UNKNOWN : CHIAKI_ERR_SUCCESS;
+ #else
+ 	uint8_t v;
+diff --git a/lib/src/streamconnection.c b/lib/src/streamconnection.c
+index afa1a60..e13bae3 100644
+--- a/lib/src/streamconnection.c
++++ b/lib/src/streamconnection.c
+@@ -2,6 +2,7 @@
+ 
+ 
+ #include "chiaki/common.h"
++#include <chiaki/time.h>
+ #include <chiaki/streamconnection.h>
+ #include <chiaki/session.h>
+ #include <chiaki/launchspec.h>
+@@ -32,6 +33,7 @@
+ 
+ #define EXPECT_TIMEOUT_MS 5000
+ 
++#define CORRUPT_REPORT_INTERVAL_MS 100
+ #define HEARTBEAT_INTERVAL_MS 1000
+ 
+ 
+@@ -99,6 +101,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_init(ChiakiStreamConnecti
+ 		goto error_packet_stats;
+ 
+ 	stream_connection->state = STATE_IDLE;
++	stream_connection->corrupt_report_last_ms = 0;
++	stream_connection->corrupt_report_last_start = 0;
+ 	stream_connection->state_finished = false;
+ 	stream_connection->state_failed = false;
+ 	stream_connection->should_stop = false;
+@@ -1262,6 +1266,15 @@ static ChiakiErrorCode stream_connection_send_heartbeat(ChiakiStreamConnection *
+ 
+ CHIAKI_EXPORT ChiakiErrorCode stream_connection_send_corrupt_frame(ChiakiStreamConnection *stream_connection, ChiakiSeqNum16 start, ChiakiSeqNum16 end)
+ {
++	// Called up to twice per frame for as long as the picture is broken, and each report has to be acknowledged:
++	// the same gap again within a moment tells the console nothing new.
++	uint64_t now_ms = chiaki_time_now_monotonic_ms();
++	if(stream_connection->corrupt_report_last_ms && stream_connection->corrupt_report_last_start == start
++		&& now_ms - stream_connection->corrupt_report_last_ms < CORRUPT_REPORT_INTERVAL_MS)
++		return CHIAKI_ERR_SUCCESS;
++	stream_connection->corrupt_report_last_ms = now_ms;
++	stream_connection->corrupt_report_last_start = start;
++
+ 	tkproto_TakionMessage msg = { 0 };
+ 	msg.type = tkproto_TakionMessage_PayloadType_CORRUPTFRAME;
+ 	msg.has_corrupt_payload = true;
+diff --git a/lib/src/takion.c b/lib/src/takion.c
+index 9916009..5cf6a38 100644
+--- a/lib/src/takion.c
++++ b/lib/src/takion.c
+@@ -23,7 +23,7 @@
+ 
+ #ifdef _WIN32
+ #include <ws2tcpip.h>
+-#elif defined(__SWITCH__)
++#elif defined(__SWITCH__) || defined(__WIIU__)
+ #include <unistd.h>
+ #include <sys/socket.h>
+ #include <netinet/in.h>
+@@ -349,6 +349,14 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
+ 			ret = CHIAKI_ERR_NETWORK;
+ 			goto error_pipe;
+ 		}
++#ifdef __WIIU__
++		// The console refuses some sizes (EINVAL for the one below, seen on a real one): take the largest it accepts,
++		// and go on with its default if it takes none. Video is decoded on the receiving thread, so room helps.
++		int r = 0;
++		char rcvbuf_info[96];
++		chiaki_wiiu_grow_rcvbuf(takion->sock, rcvbuf_info, sizeof(rcvbuf_info));
++		CHIAKI_LOGI(takion->log, "Takion receive buffer: %s", rcvbuf_info);
++#else
+ 		const int rcvbuf_val = takion->a_rwnd;
+ 		int r = setsockopt(takion->sock, SOL_SOCKET, SO_RCVBUF, (const CHIAKI_SOCKET_BUF_TYPE)&rcvbuf_val, sizeof(rcvbuf_val));
+ 		if(r < 0)
+@@ -357,6 +365,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
+ 			ret = CHIAKI_ERR_NETWORK;
+ 			goto error_sock;
+ 		}
++#endif
+ 		if(info->ip_dontfrag)
+ 		{
+ #if defined(__APPLE__) && TARGET_OS_OSX
+@@ -645,9 +654,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_send_message_data(ChiakiTakion *taki
+ 	err = chiaki_takion_send(takion, packet_buf, packet_size, key_pos); // will alter packet_buf with gmac
+ 	if(err != CHIAKI_ERR_SUCCESS)
+ 	{
+-		CHIAKI_LOGE(takion->log, "Takion failed to send data packet: %s", chiaki_error_string(err));
+-		free(packet_buf);
+-		return err;
++		// Its sequence number is taken already: without this packet the console would be left with a gap.
++		// Keep it, the send buffer sends it again.
++		CHIAKI_LOGW(takion->log, "Takion could not send a data packet now (%s), it will be sent again", chiaki_error_string(err));
+ 	}
+ 
+ 	err = takion_send_buffer_push(takion, seq_num_val, packet_buf, packet_size);
+@@ -694,9 +703,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_send_message_data_cont(ChiakiTakion
+ 	err = chiaki_takion_send(takion, packet_buf, packet_size, key_pos); // will alter packet_buf with gmac
+ 	if(err != CHIAKI_ERR_SUCCESS)
+ 	{
+-		CHIAKI_LOGE(takion->log, "Takion failed to send data packet: %s", chiaki_error_string(err));
+-		free(packet_buf);
+-		return err;
++		// Its sequence number is taken already: without this packet the console would be left with a gap.
++		// Keep it, the send buffer sends it again.
++		CHIAKI_LOGW(takion->log, "Takion could not send a data packet now (%s), it will be sent again", chiaki_error_string(err));
+ 	}
+ 
+ 	err = takion_send_buffer_push(takion, seq_num_val, packet_buf, packet_size);
+@@ -1099,6 +1108,7 @@ static void *takion_thread_func(void *user)
+ 	ChiakiTakion *takion = user;
+ 	chiaki_thread_set_affinity(CHIAKI_THREAD_NAME_TAKION);
+ 
++	takion->data_acked = false;
+ 	takion->video_queue_initialized = false;
+ 	takion->video_queue_head_wait_start_us = 0;
+ 	takion->video_queue_head_wait_seq_num = 0;
+@@ -1236,6 +1246,9 @@ beach:
+ 
+ static ChiakiErrorCode takion_recv(ChiakiTakion *takion, uint8_t *buf, size_t *buf_size, uint64_t timeout_ms)
+ {
++#ifdef __WIIU__
++	chiaki_wiiu_net_waiting();
++#endif
+ 	ChiakiErrorCode err = chiaki_stop_pipe_select_single(&takion->stop_pipe, takion->sock, false, timeout_ms);
+ 	if(err == CHIAKI_ERR_TIMEOUT || err == CHIAKI_ERR_CANCELED)
+ 		return err;
+@@ -1245,7 +1258,12 @@ static ChiakiErrorCode takion_recv(ChiakiTakion *takion, uint8_t *buf, size_t *b
+ 		return err;
+ 	}
+ 
++#ifdef __WIIU__
++	// recvfrom is the datagram-safe receive on the Wii U, see wiiu_compat.h
++	CHIAKI_SSIZET_TYPE received_sz = recvfrom(takion->sock, buf, *buf_size, 0, NULL, NULL);
++#else
+ 	CHIAKI_SSIZET_TYPE received_sz = recv(takion->sock, buf, *buf_size, 0);
++#endif
+ 	if(received_sz <= 0)
+ 	{
+ 		if(received_sz < 0)
+@@ -1254,6 +1272,9 @@ static ChiakiErrorCode takion_recv(ChiakiTakion *takion, uint8_t *buf, size_t *b
+ 			CHIAKI_LOGE(takion->log, "Takion recv returned 0");
+ 		return CHIAKI_ERR_NETWORK;
+ 	}
++#ifdef __WIIU__
++	chiaki_wiiu_net_received(takion->sock);
++#endif
+ 	*buf_size = (size_t)received_sz;
+ 	return CHIAKI_ERR_SUCCESS;
+ }
+@@ -1430,7 +1451,10 @@ static void takion_flush_data_queue(ChiakiTakion *takion)
+ 	}
+ 
+ 	if(ack)
++	{
++		takion->data_acked = true;
+ 		chiaki_takion_send_message_data_ack(takion, (uint32_t)seq_num);
++	}
+ }
+ 
+ static void takion_handle_packet_message_data(ChiakiTakion *takion, uint8_t *packet_buf, size_t packet_buf_size, uint8_t type_b, uint8_t *payload, size_t payload_size)
+@@ -1456,15 +1480,24 @@ static void takion_handle_packet_message_data(ChiakiTakion *takion, uint8_t *pac
+ 	entry->channel = ntohs(*((chiaki_unaligned_uint16_t *)(payload + 4)));
+ 	ChiakiSeqNum32 seq_num = ntohl(*((chiaki_unaligned_uint32_t *)(payload + 0)));
+ 
++	// The console repeats a packet because our ack got lost: without a new one it would keep repeating it.
++	if(takion->data_acked && chiaki_seq_num_32_lt(seq_num, (ChiakiSeqNum32)takion->data_queue.begin))
++	{
++		free(entry);
++		free(packet_buf);
++		chiaki_takion_send_message_data_ack(takion, (uint32_t)takion->data_queue.begin - 1);
++		return;
++	}
++
+ 	chiaki_reorder_queue_push(&takion->data_queue, seq_num, entry);
+ 	takion_flush_data_queue(takion);
+ }
+ 
+ static void takion_handle_packet_message_data_ack(ChiakiTakion *takion, uint8_t flags, uint8_t *buf, size_t buf_size)
+ {
+-	if(buf_size != 0xc)
++	if(buf_size < 0xc) // longer when the console is missing packets: the gaps follow, the cumulative number is still valid
+ 	{
+-		CHIAKI_LOGE(takion->log, "Takion received data ack with size %zx != %#x", buf_size, 0xc);
++		CHIAKI_LOGE(takion->log, "Takion received data ack with size %zx < %#x", buf_size, 0xc);
+ 		return;
+ 	}
+ 
+@@ -1977,7 +2010,11 @@ static ChiakiErrorCode takion_read_extra_sock_messages(ChiakiTakion *takion)
+ 		ChiakiErrorCode err = chiaki_stop_pipe_select_single(&takion->stop_pipe, takion->sock, false, 200);
+ 		if(err != CHIAKI_ERR_SUCCESS)
+ 			return err;
++#ifdef __WIIU__
++        CHIAKI_SSIZET_TYPE len = recvfrom(takion->sock, (CHIAKI_SOCKET_BUF_TYPE) buf, sizeof(buf), 0, NULL, NULL);
++#else
+         CHIAKI_SSIZET_TYPE len = recv(takion->sock, (CHIAKI_SOCKET_BUF_TYPE) buf, sizeof(buf), 0);
++#endif
+         if (len < 0)
+             return CHIAKI_ERR_NETWORK;
+ 	}
+diff --git a/lib/src/takionsendbuffer.c b/lib/src/takionsendbuffer.c
+index 0d7f756..1fa0889 100644
+--- a/lib/src/takionsendbuffer.c
++++ b/lib/src/takionsendbuffer.c
+@@ -12,6 +12,10 @@
+ #define TAKION_DATA_RESEND_TIMEOUT_MS 200
+ #define TAKION_DATA_RESEND_WAKEUP_TIMEOUT_MS (TAKION_DATA_RESEND_TIMEOUT_MS/2)
+ #define TAKION_DATA_RESEND_TRIES_MAX 25
++// On a congested network, repeating everything every 200 ms makes it worse: wait longer each time and repeat only the
++// oldest ones, which are the ones the console is waiting for.
++#define TAKION_DATA_RESEND_TIMEOUT_MAX_MS 800
++#define TAKION_DATA_RESEND_BURST 8
+ 
+ #endif
+ 
+@@ -237,11 +241,17 @@ static void takion_send_buffer_resend(ChiakiTakionSendBuffer *send_buffer)
+ 		return;
+ 
+ 	uint64_t now = chiaki_time_now_monotonic_ms();
++	size_t sent = 0;
+ 
+ 	for(size_t i=0; i<send_buffer->packets_count; i++)
+ 	{
+ 		ChiakiTakionSendBufferPacket *packet = &send_buffer->packets[i];
+-		if(now - packet->last_send_ms > TAKION_DATA_RESEND_TIMEOUT_MS)
++		uint64_t timeout_ms = TAKION_DATA_RESEND_TIMEOUT_MS * (1 + packet->tries / 2);
++		if(timeout_ms > TAKION_DATA_RESEND_TIMEOUT_MAX_MS)
++			timeout_ms = TAKION_DATA_RESEND_TIMEOUT_MAX_MS;
++		if(sent >= TAKION_DATA_RESEND_BURST)
++			break;
++		if(now - packet->last_send_ms > timeout_ms)
+ 		{
+ 			if(packet->tries >= TAKION_DATA_RESEND_TRIES_MAX)
+ 			{
+@@ -259,6 +269,7 @@ static void takion_send_buffer_resend(ChiakiTakionSendBuffer *send_buffer)
+ 			packet->last_send_ms = now;
+ 			chiaki_takion_send_raw(send_buffer->takion, packet->buf, packet->buf_size);
+ 			packet->tries++;
++			sent++;
+ 		}
+ 	}
+ }
+diff --git a/lib/src/thread.c b/lib/src/thread.c
+index e4f5347..f0fed88 100644
+--- a/lib/src/thread.c
++++ b/lib/src/thread.c
+@@ -13,7 +13,7 @@
+ #include <switch.h>
+ #endif
+ 
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__WIIU__)
+ struct chiaki_timedjoin_ctx
+ {
+ 	pthread_t target;
+@@ -83,7 +83,17 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_thread_create(ChiakiThread *thread, ChiakiT
+ 	if(get_thread_limit() <= 1)
+ 		return CHIAKI_ERR_THREAD;
+ #endif
++#ifdef __WIIU__
++	// newlib's default pthread stack on the Wii U is small; the Takion/FEC/crypto
++	// paths need more.
++	pthread_attr_t attr;
++	pthread_attr_init(&attr);
++	pthread_attr_setstacksize(&attr, 512 * 1024);
++	int r = pthread_create(&thread->thread, &attr, func, arg);
++	pthread_attr_destroy(&attr);
++#else
+ 	int r = pthread_create(&thread->thread, NULL, func, arg);
++#endif
+ 	if(r != 0)
+ 		return CHIAKI_ERR_THREAD;
+ #endif
+@@ -309,7 +319,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_thread_timedjoin(ChiakiThread *thread, void
+ 		return CHIAKI_ERR_THREAD;
+ 	if(retval)
+ 		*retval = thread->ret;
+-#elif defined(__ANDROID__)
++#elif defined(__ANDROID__) || defined(__WIIU__)
+ 	// Android Bionic lacks pthread_clockjoin_np/pthread_timedjoin_np.
+ 	// Use a helper thread + condvar to implement timed join portably.
+ 	struct chiaki_timedjoin_ctx *ctx = calloc(1, sizeof(*ctx));

@@ -1,0 +1,9 @@
+/build
+/.venv
+__pycache__/
+.DS_Store
+# never publish these: they hold the keys of your own consoles
+consoles.conf
+chiaki.conf
+chiaki.log*
+pruebas.txt
