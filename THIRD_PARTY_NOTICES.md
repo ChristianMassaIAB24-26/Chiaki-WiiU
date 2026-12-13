@@ -11,6 +11,7 @@ the licence texts are in [licenses/](licenses/).
 | [GreenU](https://github.com/ImperioYoshi363/GreenU) (ImperioYoshi363), changed | `app/gpu.*`, `app/texto.*`, the design of `app/ui.c`, `src/wiiu_recv.c` | GPL-3.0-or-later |
 | [nanopb](https://github.com/nanopb/nanopb) output from chiaki-ng's `takion.proto` | `generated/takion.pb.*` | AGPL-3.0 (the definition) |
 | Changes to chiaki-ng and mbedTLS | `patches/` | those of each project |
+| Mozilla's list of certificate authorities, as published by [curl](https://curl.se/docs/caextract.html) on 2026-12-03; also inside chiaki.wuhb | `certs/cacert.pem` | MPL-2.0 |
 
 ## Inside chiaki.wuhb (downloaded by build.sh, or from devkitPro)
 

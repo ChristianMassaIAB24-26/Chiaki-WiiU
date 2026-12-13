@@ -1,6 +1,7 @@
 // See ui.h. The layout, the on-screen keyboard and the options panel follow GreenU (GPL-3.0-or-later), main.c.
 #include "ui.h"
 
+#include "app.h"
 #include "gpu.h"
 #include "texto.h"
 
@@ -32,9 +33,11 @@
 #define FORM_H    54.0f
 
 // rows of the options panel
-#define OPT_Y    176.0f
-#define OPT_STEP 50.0f
-#define OPT_H    44.0f
+#define OPT_Y    162.0f
+#define OPT_STEP 47.0f
+#define OPT_H    43.0f
+
+#define ANSWER_Y 430.0f  // first button of a question
 
 // on-screen keyboard: 10 columns
 #define KEY_W   76.0f
@@ -43,10 +46,11 @@
 #define KEYS_X  224.0f
 #define KEYS_Y  372.0f
 
-typedef enum { SCREEN_HOME, SCREEN_PAIR, SCREEN_BUSY, SCREEN_MESSAGE, SCREEN_LOGIN } Screen;
+typedef enum { SCREEN_HOME, SCREEN_PAIR, SCREEN_BUSY, SCREEN_MESSAGE, SCREEN_QUESTION, SCREEN_LOGIN } Screen;
 typedef enum { KB_NONE, KB_IP, KB_ACCOUNT, KB_ONLINE, KB_PIN, KB_LOGIN } KbUse;
 enum { FORM_MODEL, FORM_ACCOUNT, FORM_PIN, FORM_GO, FORM_ROWS };
-enum { OPT_RESOLUTION, OPT_FPS, OPT_BITRATE, OPT_AUDIO, OPT_BUTTONS, OPT_ACCOUNT, OPT_DEBUG, OPT_SELFTEST, OPT_ROWS };
+enum { OPT_RESOLUTION, OPT_FPS, OPT_BITRATE, OPT_AUDIO, OPT_BUTTONS, OPT_ACCOUNT, OPT_DEBUG, OPT_SELFTEST, OPT_UPDATE,
+       OPT_ROWS };
 
 static AppConfig *cfg;
 static ConsoleList *list;
@@ -63,6 +67,8 @@ static struct {
   int option;
   uint64_t forget_until;     // X twice to forget
   char title[96], detail[400], raw[160];
+  char yes[40], no[40];
+  int percent;
   bool can_cancel;
   bool good;                 // the message is not about a problem
   char notice[160];
@@ -568,6 +574,10 @@ static UiAction options_update(const UiInput *in, uint32_t dir, uint64_t now)
     ui.options = false;
     return UI_SELFTEST;
   }
+  if (go && ui.option == OPT_UPDATE) {
+    ui.options = false;
+    return UI_UPDATE;
+  }
   if (go || (dir & (UI_LEFT | UI_RIGHT)))
     return change_option((dir & UI_LEFT) ? -1 : 1, now);
   if (in->pressed & (UI_B | UI_PLUS))
@@ -579,7 +589,7 @@ static void draw_options(void)
 {
   static const char *const NAMES[OPT_ROWS] = {
     "Resolución", "Imágenes por segundo", "Calidad (bitrate)", "Sonido", "Botones", "ID de cuenta",
-    "Registro para depurar", "Probar esta Wii U"
+    "Registro para depurar", "Probar esta Wii U", "Buscar actualizaciones"
   };
   static const char *const HELP[OPT_ROWS] = {
     "La imagen que envía la consola. 1080p solo en PS4 Pro y PS5. Para empezar, 720p.",
@@ -590,6 +600,7 @@ static void draw_options(void)
     "Se usa al vincular una consola. Vale el hexadecimal de Apollo Save Tool o el base64.",
     "Guarda chiaki.log en la tarjeta SD. Actívalo antes de intentar conectar si algo falla.",
     "Comprueba la red, el vídeo, el sonido y el cifrado en esta Wii U, sin conectarse a ninguna consola.",
+    "Pregunta a GitHub si hay una versión nueva del programa y, si quieres, la instala. Necesita Internet.",
   };
   gpu_rect(0, 91, GPU_ANCHO, 573, 0x000000, 0.6f);
   gpu_rect(290, 100, 700, 560, PANEL, 1.0f);
@@ -617,6 +628,7 @@ static void draw_options(void)
       case OPT_BUTTONS: snprintf(v, sizeof(v), "%s", cfg->swap_buttons ? "Por nombre" : "Por posición"); break;
       case OPT_ACCOUNT: snprintf(v, sizeof(v), "%s", cfg->account_id[0] ? cfg->account_id : "Escribir"); break;
       case OPT_DEBUG: snprintf(v, sizeof(v), "<   %s   >", cfg->debug <= 0 ? "No" : cfg->debug == 1 ? "Sí" : "Detallado"); break;
+      case OPT_UPDATE: snprintf(v, sizeof(v), "Tienes la %s", APP_VERSION); break;
       default: break;
     }
     texto_derecha(950, y + 9, 26, on ? BLUE : GRAY, v);
@@ -923,6 +935,7 @@ void ui_show_busy(const char *title, const char *detail, bool can_cancel)
   ui.options = false;
   kb.use = KB_NONE;
   ui.can_cancel = can_cancel;
+  ui.percent = -1;
   snprintf(ui.title, sizeof(ui.title), "%s", title);
   snprintf(ui.detail, sizeof(ui.detail), "%s", detail ? detail : "");
   ui.raw[0] = '\0';
@@ -934,6 +947,19 @@ void ui_show_message(const char *title, const char *detail, const char *raw, boo
   ui.good = good;
   ui.screen = SCREEN_MESSAGE;
   snprintf(ui.raw, sizeof(ui.raw), "%s", raw ? raw : "");
+}
+
+void ui_show_question(const char *title, const char *detail, const char *yes, const char *no)
+{
+  ui_show_busy(title, detail, no != NULL);
+  ui.screen = SCREEN_QUESTION;
+  snprintf(ui.yes, sizeof(ui.yes), "%s", yes);
+  snprintf(ui.no, sizeof(ui.no), "%s", no ? no : "");
+}
+
+void ui_progress(int percent)
+{
+  ui.percent = percent;
 }
 
 void ui_ask_login_pin(bool rejected)
@@ -972,6 +998,12 @@ UiAction ui_update(const UiInput *in, uint64_t now)
       return pair_update(in, dir, now);
     case SCREEN_BUSY:
       return ui.can_cancel && (in->pressed & UI_B) ? UI_CANCEL : UI_NONE;
+    case SCREEN_QUESTION:
+      for (int i = 0; i < (ui.can_cancel ? 2 : 1); i++) {
+        if (inside(in, 340, ANSWER_Y + (float) i * 72, 600, 58))
+          return i ? UI_CANCEL : UI_YES;
+      }
+      return (in->pressed & UI_A) ? UI_YES : ui.can_cancel && (in->pressed & UI_B) ? UI_CANCEL : UI_NONE;
     case SCREEN_MESSAGE:
       if ((in->pressed & (UI_A | UI_B)) || in->tapped)
         ui_show_home();
@@ -1013,7 +1045,15 @@ void ui_draw(uint64_t now)
     case SCREEN_BUSY:
       texto_centrado(640, 220, 38, WHITE, ui.title);
       centered_lines(300, 26, LIGHT, ui.detail);
-      draw_dots(420, now);
+      if (ui.percent >= 0) {
+        char t[16];
+        gpu_rect(340, 412, 600, 16, PANEL2, 1.0f);
+        gpu_rect(340, 412, 6.0f * (float) (ui.percent > 100 ? 100 : ui.percent), 16, BLUE, 1.0f);
+        snprintf(t, sizeof(t), "%d %%", ui.percent);
+        texto_centrado(640, 442, 26, LIGHT, t);
+      } else {
+        draw_dots(420, now);
+      }
       keys = ui.can_cancel ? "B: cancelar" : "";
       break;
     case SCREEN_MESSAGE:
@@ -1024,6 +1064,18 @@ void ui_draw(uint64_t now)
       texto_centrado(640, 580, 28, WHITE, "Presiona A para volver");
       keys = "A: volver";
       break;
+    case SCREEN_QUESTION: {
+      texto_centrado(640, 150, 38, BLUE, ui.title);
+      texto_parrafo(140, 230, 1000, 26, LIGHT, ui.detail);
+      char t[60];
+      for (int i = 0; i < (ui.can_cancel ? 2 : 1); i++) {
+        float y = ANSWER_Y + (float) i * 72;
+        gpu_rect(340, y, 600, 58, i ? PANEL2 : BLUE, 1.0f);
+        snprintf(t, sizeof(t), "%s: %s", i ? "B" : "A", i ? ui.no : ui.yes);
+        texto_centrado(640, y + 13, 28, WHITE, t);
+      }
+      break;
+    }
     case SCREEN_LOGIN:
       break;
   }

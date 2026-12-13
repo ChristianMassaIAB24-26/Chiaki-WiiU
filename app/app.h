@@ -20,7 +20,9 @@
 #include "config.h"
 #include "ui.h"
 
-#define APP_VERSION "0.8"
+#ifndef APP_VERSION
+#define APP_VERSION "0.8.1"  // the same numbers as the release's tag: the updater compares them
+#endif
 
 // ---- logging and diagnostics (log.c, selftest.c) ---------------------------------
 // Level 0 (default): messages go to OSReport only. Level 1 (debug=1 in chiaki.conf): also to
@@ -105,9 +107,14 @@ void wiiu_proc_register_home_callback(void);
 void wiiu_net_init(void);
 void wiiu_net_shutdown(void);
 void wiiu_thread_priorities(void);  // the thread that receives the stream goes first
+void wiiu_background_thread(void);  // the calling thread only works when nobody else wants to
 // Since the last call: {packets, longest wait for one (us), longest time away from the socket (us), most bytes waiting}.
 // Long waits with nothing waiting = the network; long times away with bytes waiting = this console.
 void chiaki_wiiu_net_take(unsigned out[4]);
+
+// ---- Aroma (aroma.c), for the updater (update.h) ------------------------------
+bool aroma_program_path(char *out, size_t size);  // the .wuhb this was opened from
+bool aroma_release_program(void);                 // from here on that file can be replaced
 
 // ---- the app itself (app.c) --------------------------------------------------
 void app_start(uint64_t now);      // after everything else is up: reads the settings and shows the first screen

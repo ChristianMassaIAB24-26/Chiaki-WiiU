@@ -125,3 +125,15 @@ class Box(Emu):
         if not nxt or s.now() > end: raise Stop('stuck: ' + s.who())
         s.t = max(s.t + 1, min(nxt))
     def who(s): return '; '.join('%s%s' % (t.name, ' (waiting%s)' % ('' if t.deadline is None else ' %.3fs' % ((t.deadline - s.t) / TICKS)) if t.wait else '') for t in s.th if not t.done)
+    def others_until(s, t):
+        """Between two frames: the main thread is doing nothing, the others work until the clock says t."""
+        s.main.done = True
+        while s.t < t:
+            ran = False
+            for x in list(s.th):
+                if x is s.main or x.start or x.done: continue
+                ran |= s.step(x)
+                if getattr(x, 'temp', False) and x.done: s.th.remove(x)
+            due = sorted((e for e in s.events if e[0] <= s.t), key=lambda e: e[:2]); s.events = [e for e in s.events if e[0] > s.t]
+            for e in due: e[2]()
+            if not ran and not due: s.t = max(s.t + 1, min([x.deadline for x in s.th if x.wait and not x.done and x is not s.main and x.deadline is not None] + [e[0] for e in s.events] + [t]))

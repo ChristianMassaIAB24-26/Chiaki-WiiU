@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1 (pre-release)
+
+- **New: the app updates itself.** Options > *Buscar actualizaciones* asks GitHub for the newest release, downloads it, checks it and installs it. Only when asked to.
+- The self-test no longer reports a failure that was not one (`gkcrypt`). With 0.8.0 it ran to the end on a real console for the first time.
+- The log no longer repeats its first line each time an option is changed.
+
+To come from 0.8.0, copy `chiaki.wuhb` over the old one by hand. From here on the app does it.
+
 ## 0.8.0 (pre-release)
 
 First public version. Works on a Wii U with a jailbroken PS4 Slim (14.02): picture, sound and buttons.

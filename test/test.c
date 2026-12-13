@@ -330,6 +330,93 @@ static void test_options(void)
   CHECK(ui_at_home());
 }
 
+static void open_update(void)
+{
+  press(UI_PLUS);
+  press(UI_UP);                    // from the first option, the last one
+}
+
+static void test_update(void)
+{
+  printf("updating the program\n");
+  open_update();
+  shot("37_opciones_actualizar");
+  press(UI_A);
+  CHECK(update.checks == 1 && !ui_at_home());
+  shot("38_buscando_version");
+  update.state = UPDATE_NOTHING;
+  run(50);
+  shot("39_nada_nuevo");
+  press(UI_A);
+  CHECK(ui_at_home());
+
+  open_update(); press(UI_A);
+  update.state = UPDATE_FOUND;
+  run(50);
+  shot("40_version_nueva");
+  CHECK(update.downloads == 0);
+  press(UI_B);                     // not now
+  CHECK(ui_at_home() && update.downloads == 0);
+
+  open_update(); press(UI_A);
+  update.state = UPDATE_FOUND;
+  run(50);
+  press(UI_A);
+  CHECK(update.downloads == 1);
+  update.percent = -1;
+  run(50);
+  shot("41_descarga_empieza");
+  update.percent = 42;
+  run(50);
+  shot("42_descargando");
+  press(UI_B);
+  CHECK(ui_at_home() && update.cancels == 1 && update.installs == 0);
+  update.busy = true;              // the previous one is still ending
+  open_update(); press(UI_A);
+  CHECK(ui_at_home() && update.checks == 3);
+  shot("43_espera");
+  update.busy = false;
+
+  open_update(); press(UI_A);
+  update.state = UPDATE_FOUND;
+  run(50);
+  tap(640, 530);                   // "not now", with the finger
+  CHECK(ui_at_home() && update.downloads == 1);
+  open_update(); press(UI_A);
+  update.state = UPDATE_FOUND;
+  run(50);
+  tap(640, 455);                   // "update"
+  CHECK(update.downloads == 2);
+  update.state = UPDATE_READY;
+  run(50);
+  CHECK(update.installs == 1);
+  shot("44_actualizado");
+  press(UI_B);                     // there is no going back
+  CHECK(!ui_at_home() && fake_leaves == 0);
+  run(1000);
+  CHECK(update.installs == 1);
+  press(UI_A);
+  CHECK(fake_leaves == 1);
+
+  restart(NULL, true);
+  open_update(); press(UI_A);
+  update.state = UPDATE_FAILED;
+  run(50);
+  shot("45_no_se_pudo_actualizar");
+  press(UI_A);
+  CHECK(ui_at_home());
+  open_update(); press(UI_A);
+  update.state = UPDATE_FOUND;
+  run(50);
+  press(UI_A);
+  update.state = UPDATE_READY;
+  update.cannot_install = true;
+  run(50);
+  CHECK(update.installs == 2 && !ui_at_home());
+  press(UI_A);
+  CHECK(ui_at_home() && fake_leaves == 1);
+}
+
 static void test_several(void)
 {
   printf("several consoles, added by IP, forgotten\n");
@@ -460,6 +547,7 @@ int main(int argc, char **argv)
   test_options();
   test_several();
   test_old_config();
+  test_update();
   app_stop();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;

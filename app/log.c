@@ -211,6 +211,7 @@ void app_log(const char *fmt, ...)
 
 void log_configure(int lvl, const char *udp_host)
 {
+  bool changed = lvl != level || !log_file;
   level = lvl;
   if (lvl <= 0)
     return;
@@ -230,6 +231,8 @@ void log_configure(int lvl, const char *udp_host)
   }
   unlock();
 
+  if (!changed)  // this is called after changing any of the options
+    return;
   app_log("Chiaki Wii U " APP_VERSION ", log level %d: file=%s udp=%s", lvl, log_file ? "ok" : "FAILED to open",
           udp_fd >= 0 ? udp_host : "no");
 }

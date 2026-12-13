@@ -186,3 +186,19 @@ void chiaki_wiiu_entropy_init(void) {}
 ChiakiErrorCode chiaki_random_bytes_crypt(uint8_t *b, size_t n) { while (n--) *b++ = 7; return CHIAKI_ERR_SUCCESS; }
 
 void chiaki_wiiu_net_take(unsigned v[4]) { memset(v, 0, 4 * sizeof(*v)); }
+
+// ---- the updater (the real one is tested in test/update) ---------------------------------------------------------
+
+struct FakeUpdate update;
+int fake_leaves;
+bool update_check(void) { if (update.busy) return false; update.checks++; update.state = UPDATE_CHECKING; return true; }
+bool update_download(void) { update.downloads++; update.state = UPDATE_DOWNLOADING; return true; }
+void update_cancel(void) { update.cancels++; update.state = UPDATE_IDLE; }
+void update_stop(void) {}
+UpdateState update_state(void) { return update.state; }
+int update_percent(void) { return update.percent; }
+const char *update_version(void) { return "0.9.0"; }
+const char *update_error(void) { return "No se pudo hablar con GitHub. Comprueba que la Wii U tiene conexión a Internet y vuelve a intentarlo."; }
+const char *update_error_raw(void) { return "api.github.com: name not found (8)"; }
+bool update_install(void) { update.installs++; return !update.cannot_install; }
+void wiiu_proc_stop_running(void) { fake_leaves++; }

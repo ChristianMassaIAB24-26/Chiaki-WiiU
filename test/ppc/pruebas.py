@@ -4,7 +4,6 @@ import sys, struct
 from emu import *
 elf = sys.argv[1]; bad = 0
 NOT_HERE = {
-    'gkcrypt/ecdh': "imposes a fixed key, which Chiaki cannot do with mbedTLS; vincular.py checks the exchange",
     'fec/fec': 'takes parameters; vincular.py runs all its cases', 'takion/send_buffer': 'needs threads; app.py uses it'}
 def say(ok, what):
     global bad

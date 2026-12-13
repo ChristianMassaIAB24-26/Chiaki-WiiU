@@ -41,21 +41,7 @@ def use(loopback, senkusha, rcvbuf, wifi, show):
         end = b.now() + sec
         while b.now() < end:
             b.go('input_read'); ms = int(b.now() * 1000); b.go('app_step', 0 if False else ms >> 32, ms & 0xffffffff)
-            t = b.t + TICKS // 60; b.main.done = False; b.turn_until(t)
-    def turn_until(t):
-        b.events.append((t, -1, lambda: None)); b.main.done = True
-        while b.t < t: b.main.done = True; run(t)
-    def run(t):
-        ran = False
-        for x in list(b.th):
-            if x is b.main or x.start or x.done: continue
-            ran |= b.step(x)
-            if getattr(x, 'temp', False) and x.done: b.th.remove(x)
-        due = sorted((e for e in b.events if e[0] <= b.t), key=lambda e: e[:2]); b.events = [e for e in b.events if e[0] > b.t]
-        for e in due: e[2]()
-        if ran or due: return
-        b.t = max(b.t + 1, min([x.deadline for x in b.th if x.wait and not x.done and x is not b.main and x.deadline is not None] + [e[0] for e in b.events] + [t]))
-    b.turn_until = turn_until
+            b.others_until(b.t + TICKS // 60)
     ms = lambda: int(b.now() * 1000)
     seen = lambda t: any(t in l for l in b.logs)
     try:

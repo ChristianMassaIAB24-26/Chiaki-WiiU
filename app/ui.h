@@ -27,6 +27,8 @@ typedef enum {
   UI_LOGIN_PIN,       // ui_login_pin() was typed
   UI_SELFTEST,
   UI_SETTINGS,        // a setting changed (already saved)
+  UI_UPDATE,          // look for a new version
+  UI_YES,             // to ui_show_question()
 } UiAction;
 
 void ui_init(AppConfig *cfg, ConsoleList *list);
@@ -43,6 +45,9 @@ void ui_show_pair(int console, const char *error, const char *detail);  // error
 void ui_show_busy(const char *title, const char *detail, bool can_cancel);
 // The end of something: A goes back to the consoles. `raw` is the technical reason, in small print.
 void ui_show_message(const char *title, const char *detail, const char *raw, bool good);
+// A = UI_YES, B = UI_CANCEL. `yes` and `no` say what they do; without `no` there is only A.
+void ui_show_question(const char *title, const char *detail, const char *yes, const char *no);
+void ui_progress(int percent);  // on the screen of ui_show_busy; -1 = not known
 void ui_ask_login_pin(bool rejected);
 void ui_notice(const char *text, uint64_t now);
 

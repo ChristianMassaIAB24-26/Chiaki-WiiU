@@ -7,6 +7,7 @@
 
 #include "discover.h"
 #include "gpu.h"
+#include "update.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,9 @@ typedef enum {
   MODE_WAKING,
   MODE_SETTLING,
   MODE_PLAYING,   // from the moment the connection starts
+  MODE_UPDATING,  // asking GitHub or downloading
+  MODE_UPDATE_ASK,
+  MODE_UPDATED,   // only leaving is left
 } Mode;
 
 static Mode mode;
@@ -571,6 +575,64 @@ static void selftest_step(uint64_t now)
   pair_from_config(now);
 }
 
+// ---- updating the program ---------------------------------------------------------------------
+
+static void start_update(uint64_t now)
+{
+  if (!update_check()) {
+    ui_notice("Espera unos segundos: todavía se está cancelando lo anterior", now);
+    return;
+  }
+  set_mode(MODE_UPDATING, now);
+  ui_show_busy("Buscando una versión nueva", "Preguntando a GitHub...", true);
+}
+
+static void answer_yes(uint64_t now)
+{
+  if (mode == MODE_UPDATED) {
+    wiiu_proc_stop_running();
+  } else if (mode == MODE_UPDATE_ASK && update_download()) {
+    char title[80];
+    snprintf(title, sizeof(title), "Descargando la versión %s", update_version());
+    set_mode(MODE_UPDATING, now);
+    ui_show_busy(title, "No apagues la consola ni saques la tarjeta SD.", true);
+  }
+}
+
+static void update_step(uint64_t now)
+{
+  char title[80];
+  switch (update_state()) {
+    case UPDATE_DOWNLOADING:
+      ui_progress(update_percent());
+      break;
+    case UPDATE_NOTHING:
+      set_mode(MODE_MENU, now);
+      ui_show_message("No hay ninguna versión nueva", "Ya tienes la última: la " APP_VERSION ".", NULL, true);
+      break;
+    case UPDATE_FOUND:
+      snprintf(title, sizeof(title), "Hay una versión nueva: la %s", update_version());
+      set_mode(MODE_UPDATE_ASK, now);
+      ui_show_question(title, "Tienes la " APP_VERSION ". Se descarga de GitHub y sustituye a la que hay en la tarjeta SD. Tus "
+                              "consolas vinculadas y tus opciones se conservan.", "actualizar", "ahora no");
+      break;
+    case UPDATE_READY:
+      if (update_install()) {
+        snprintf(title, sizeof(title), "Actualizado a la versión %s", update_version());
+        set_mode(MODE_UPDATED, now);
+        ui_show_question(title, "Para usarla hay que cerrar el programa y volver a abrirlo desde el menú de la Wii U.",
+                         "cerrar el programa", NULL);
+        break;
+      }
+      // fallthrough
+    case UPDATE_FAILED:
+      fail("No se pudo actualizar", update_error(), update_error_raw(), now);
+      break;
+    default:
+      break;
+  }
+}
+
 static void menu_step(uint64_t now)
 {
   if (ui_at_home())
@@ -595,10 +657,19 @@ static void menu_step(uint64_t now)
       chiaki_log_set_level(&chiaki_log_ctx, chiaki_level());
       break;
     case UI_CANCEL:
-      if (mode == MODE_PAIRING)
+      if (mode == MODE_PAIRING) {
         chiaki_regist_stop(&regist);  // it ends with a CANCELED event
-      else
-        go_home(now);
+        break;
+      }
+      if (mode == MODE_UPDATING)
+        update_cancel();
+      go_home(now);
+      break;
+    case UI_UPDATE:
+      start_update(now);
+      break;
+    case UI_YES:
+      answer_yes(now);
       break;
     default:
       break;
@@ -678,6 +749,9 @@ void app_step(uint64_t now)
       if (now - mode_since > SETTLE_MS)
         start_playing(now);
       break;
+    case MODE_UPDATING:
+      update_step(now);
+      break;
     default:
       break;
   }
@@ -718,6 +792,7 @@ void app_stop(void)
     chiaki_regist_stop(&regist);
     chiaki_regist_fini(&regist);
   }
+  update_stop();
   discover_stop();
   mode = MODE_MENU;
 }

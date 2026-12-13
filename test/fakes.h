@@ -1,6 +1,7 @@
 // What the tests can decide and look at: the network, the console's answers and the state of the session.
 #pragma once
 #include "app.h"
+#include "update.h"
 #include <chiaki/opusdecoder.h>
 #include <chiaki/regist.h>
 #include <chiaki/session.h>
@@ -38,3 +39,10 @@ extern UiInput fake_input;
 extern float fake_leaving;
 extern bool fake_selftest_done;
 extern int fake_home_enabled;
+
+extern struct FakeUpdate {
+  UpdateState state;
+  int checks, downloads, cancels, installs, percent;
+  bool busy, cannot_install;
+} update;
+extern int fake_leaves;        // times it asked to close the app

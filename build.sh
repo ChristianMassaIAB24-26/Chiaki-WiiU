@@ -46,17 +46,17 @@ fresh() { rm -rf "$1"; mkdir -p "$1"; }
 
 download() {
   mkdir -p "$SRC"
-  if [ ! -f "$CH/.ready" ]; then
+  if ! cmp -s "$R/patches/chiaki-ng-wiiu.patch" "$CH/.ready"; then  # not there, or with another version's changes
     echo "== chiaki-ng"; rm -rf "$CH"; git init -q "$CH"
     git -C "$CH" remote add origin https://github.com/chiaki-ng/chiaki-ng.git
     git -C "$CH" fetch -q --depth 1 origin "$CHIAKI_COMMIT"; git -C "$CH" -c advice.detachedHead=false checkout -q FETCH_HEAD
     git -C "$CH" submodule --quiet update --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete third-party/curl test/munit
-    git -C "$CH" apply "$R/patches/chiaki-ng-wiiu.patch"; touch "$CH/.ready"
+    git -C "$CH" apply "$R/patches/chiaki-ng-wiiu.patch"; cp "$R/patches/chiaki-ng-wiiu.patch" "$CH/.ready"
   fi
-  if [ ! -f "$MB/.ready" ]; then
+  if ! cmp -s "$R/patches/mbedtls-wiiu.patch" "$MB/.ready"; then
     echo "== mbedTLS"; rm -rf "$MB"
     git -c advice.detachedHead=false clone -q --depth 1 --branch "$MBEDTLS_TAG" https://github.com/Mbed-TLS/mbedtls.git "$MB"
-    git -C "$MB" apply "$R/patches/mbedtls-wiiu.patch"; touch "$MB/.ready"
+    git -C "$MB" apply "$R/patches/mbedtls-wiiu.patch"; cp "$R/patches/mbedtls-wiiu.patch" "$MB/.ready"
   fi
   if [ ! -f "$WUT/lib/libwhb.a" ] && [ ! -f "$SRC/wut/.ready" ]; then
     echo "== wut (libwhb)"; rm -rf "$SRC/wut"
@@ -111,6 +111,7 @@ app() {
   echo "== compiling the app"; local o="$W/obj/app" n=0 f; fresh "$o"; mkdir -p "$OUT"
   for f in "$R"/app/*.c; do
     cc "$o/$(basename "$f" .c).o" "$f" "${MACHINE[@]}" -D_GNU_SOURCE -O2 -Wall -Wno-unused-function -std=gnu11 -I"$R/app" "${COMMON[@]}" \
+      -Wa,-I"$R/certs" $APP_FLAGS \
       -isystem "$MB/include" -I"$CH/test/munit" "${SYSTEM[@]}" -isystem "$PORTLIBS/include/freetype2"
     n=$((n+1))
   done
@@ -121,7 +122,7 @@ app() {
     -lmbedtls -lopus -lfreetype -lpng16 -lbz2 -lbrotlidec -lbrotlicommon -lz -lwhb -lwut -lm -o "$OUT/chiaki.elf"
   "$DEVKITPRO/tools/bin/elf2rpl" "$OUT/chiaki.elf" "$OUT/chiaki.rpx"
   "$DEVKITPRO/tools/bin/wuhbtool" "$OUT/chiaki.rpx" "$OUT/chiaki.wuhb" \
-    --name="Chiaki Wii U" --short-name="Chiaki" --author="Chiaki Wii U port (unofficial)" \
+    --name="${APP_NAME:-Chiaki Wii U}" --short-name="${APP_NAME:-Chiaki}" --author="Chiaki Wii U port (unofficial)" \
     --icon="$R/meta/icon.png" --tv-image="$R/meta/splash_tv.png" --drc-image="$R/meta/splash_drc.png" > /dev/null
   ls -l "$OUT/chiaki.wuhb"
 }

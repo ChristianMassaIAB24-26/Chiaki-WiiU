@@ -56,6 +56,21 @@ index 3b8d6e9..c5c1937 100644
  #include <arpa/inet.h>
  #endif
  
+diff --git a/lib/src/ecdh.c b/lib/src/ecdh.c
+index 3277b60..54fac87 100644
+--- a/lib/src/ecdh.c
++++ b/lib/src/ecdh.c
+@@ -97,8 +97,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ecdh_set_local_key(ChiakiECDH *ecdh, const
+ 	if(r != 0)
+ 		return CHIAKI_ERR_UNKNOWN;
+ 
+-	// regen key
+-	r = mbedtls_ecdh_gen_public(&ecdh->ctx.grp, &ecdh->ctx.d, &ecdh->ctx.Q, mbedtls_ctr_drbg_random, &ecdh->drbg);
++	// Both halves are given: generating here would replace them with another key
++	r = mbedtls_ecp_check_privkey(&ecdh->ctx.grp, &ecdh->ctx.d);
+ 	if(r != 0)
+ 		return CHIAKI_ERR_UNKNOWN;
+ 
 diff --git a/lib/src/rpcrypt.c b/lib/src/rpcrypt.c
 index 9ea8718..5985609 100644
 --- a/lib/src/rpcrypt.c

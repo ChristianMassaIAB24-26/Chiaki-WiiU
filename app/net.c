@@ -77,6 +77,11 @@ static void thread_started(ChiakiThreadName name, void *user)
   OSSetThreadPriority(OSGetCurrentThread(), priority);
 }
 
+void wiiu_background_thread(void)
+{
+  OSSetThreadPriority(OSGetCurrentThread(), 20);
+}
+
 void wiiu_thread_priorities(void)
 {
   chiaki_thread_set_affinity_cb(thread_started, NULL);

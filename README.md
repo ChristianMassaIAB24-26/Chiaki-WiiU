@@ -12,7 +12,7 @@ library and the Wii U's own H.264 decoder. Picture on the TV and the GamePad at 
 > test it: please [tell how it went](../../issues). The app's menus are in Spanish only for now.
 
 **Contents:** [What has been tested](#what-has-been-tested) · [Install](#install) · [Your account ID](#your-account-id) ·
-[Pairing](#pairing) · [Playing](#playing) · [Options](#options) · [If something fails](#if-something-fails) ·
+[Pairing](#pairing) · [Playing](#playing) · [Options](#options) · [Updating](#updating) · [If something fails](#if-something-fails) ·
 [**How it works**](#how-it-works) · [**Building**](#building) · [**Making your own version**](#making-your-own-version) ·
 [Testing without a console](#testing-without-a-console) · [What the Wii U taught us](#what-the-wii-u-taught-us) · [Licence](#licence-and-credits)
 
@@ -27,6 +27,7 @@ library and the Wii U's own H.264 decoder. Picture on the TV and the GamePad at 
 | PS5, with or without jailbreak | Not tested. See [known limits](#known-limits) |
 | PS4 firmware below 8.0 | Not tested |
 | Waking the console from rest mode, console passcode, 1080p | Written and tried only against a simulated console |
+| Updating from the app (since 0.8.1) | Tried with the real GitHub from a simulated Wii U, not yet on a console |
 
 Only on your **local network**. Playing over the internet is not included.
 
@@ -34,7 +35,7 @@ Only on your **local network**. Playing over the internet is not included.
 
 You need a Wii U with Aroma, and the PlayStation and the Wii U on the same network.
 
-1. Download `Chiaki-WiiU-v0.8.0.zip` from [Releases](../../releases) and unzip it onto the root of the SD card. You should end up
+1. Download `Chiaki-WiiU-v0.8.1.zip` from [Releases](../../releases) and unzip it onto the root of the SD card. You should end up
    with `SD:/wiiu/apps/chiaki/chiaki.wuhb`.
 2. Open **Chiaki Wii U** from the Wii U Menu.
 
@@ -128,9 +129,21 @@ There is no motion control, vibration or support for other controllers yet.
 | ID de cuenta | The account ID | |
 | Registro para depurar | Writes `chiaki.log` to the SD card | On when something fails |
 | Probar esta Wii U | Self-test: network, video, sound and cryptography | Not needed to play |
+| Buscar actualizaciones | Looks for a new version and installs it if you say yes | [See below](#updating) |
 
 **The Wi-Fi matters more than anything else.** The Wii U only has 2.4 GHz. Connect the PlayStation to the router with a cable or, failing that, to its
 5 GHz network: if both are on 2.4 GHz, every picture crosses the same air twice.
+
+### Updating
+
+Since 0.8.1: **+**, *Buscar actualizaciones* (look for updates). The app asks GitHub which is the newest release here, pre-releases included. If it is newer than yours it asks you; with **A** it
+downloads it, checks it, puts it in the place of the one you opened and offers to close itself. Open it again and you have the new one. Your consoles and settings stay.
+
+- It only happens when you ask for it. The app never looks for updates by itself, and GitHub receives nothing but your version's number (and your IP, as any website).
+- It needs the internet and the **Wii U's date to be right**: without it the app cannot check that it is GitHub who answers.
+- Nothing is replaced until the whole file is on the SD card and has been checked. If the power goes out in the very instant of the change, the previous version is on the card as `chiaki.wuhb.old`:
+  take the `.old` away with a computer.
+- From 0.8.0 or older, copy the new `chiaki.wuhb` over the old one, once, by hand.
 
 ### Files in `SD:/wiiu/apps/chiaki/`
 
@@ -150,6 +163,7 @@ There is no motion control, vibration or support for other controllers yet.
 | "Remote Play is already in use" | Another device is connected, or you have just left: wait a few seconds |
 | Cuts, blocks, delay | See the Wi-Fi advice above. Then 540p, or a lower quality |
 | No sound | It should start again by itself within a second |
+| It does not update | What the screen says. You can always copy `chiaki.wuhb` from [Releases](../../releases) by hand |
 
 To report a problem, turn on *Registro para depurar*, repeat it, and attach `chiaki.log` **before opening the app again**. "Detallado" (2) also writes
 the contents of the packets, **which may include your console's keys**: use it only to look for a fault yourself, and do not publish it.
@@ -190,7 +204,7 @@ Three layers, from the outside in:
 
 1. **`app/`**, the app: menus, what to do at each moment, drawing, video, sound, GamePad, settings. Written for this project or adapted from others.
 2. **chiaki-ng's library** (`lib/`), not included here: `build.sh` downloads an exact version. It is the one that speaks Sony's protocol. It is changed by
-   [`patches/chiaki-ng-wiiu.patch`](patches/chiaki-ng-wiiu.patch), 10 files.
+   [`patches/chiaki-ng-wiiu.patch`](patches/chiaki-ng-wiiu.patch), 11 files.
 3. **`src/` and `include/`**, the glue between both and the Wii U: what the library expects from the system and the console does not have, or does in another way.
 
 `include/wiiu_compat.h` is included before anything else in **every** file (`-include`). It changes `recv`, `recvfrom`, `getaddrinfo`... for our versions, and defines
@@ -214,6 +228,11 @@ stateDiagram-v2
   PLAYING --> MENU: − and +, or the session ended
   MENU --> SELFTEST: from the options
   SELFTEST --> MENU
+  MENU --> UPDATING: from the options
+  UPDATING --> UPDATE_ASK: there is a newer one
+  UPDATE_ASK --> UPDATING: A, download
+  UPDATING --> UPDATED: installed, only leaving is left
+  UPDATING --> MENU: nothing new, cancelled or failed
 ```
 
 | Step | Port | What happens | Where |
@@ -244,6 +263,19 @@ the following packets in case one is lost.
 
 **The menus** are drawn with that same shader: the letters and rectangles are in a grey atlas used as the "Y" plane, and GX2's blending gives the colour. Text is drawn by FreeType with the console's own font.
 
+### How it updates itself
+
+`update.c` does it in three steps, the first two in a thread of their own:
+
+1. **Ask.** `https://api.github.com/repos/<UPDATE_REPO>/releases` gives a list in JSON. Of the releases whose tag is exactly `vX.Y.Z` and that carry a file named `chiaki.wuhb` with its SHA-256, the one with
+   the highest number is chosen, and compared with `APP_VERSION`.
+2. **Download** to memory. Size and SHA-256 have to be those in the list. It is written next to the running program as `.new`, read again from the card and checked again.
+3. **Swap** (main thread). Aroma keeps the `.wuhb` of the running program open; `aroma.c` asks its module `homebrew_rpx_loader` which file it is and to let go of it, as the official Aroma Updater does. Then
+   the old one is renamed to `.old`, the new one takes its name, and the `.old` is deleted. If the second rename fails, the first is undone.
+
+`https.c` is a small HTTPS client: TLS 1.2 by mbedTLS, certificates checked against Mozilla's list (`certs/cacert.pem`), and redirections only to `github.com` and `*.githubusercontent.com`. mbedTLS is built without dates, so
+`check_dates` checks them, with a day of margin because the console's clock has no time zone.
+
 ### Threads
 
 The Wii U has three cores. The thread with the lower number goes first.
@@ -254,6 +286,7 @@ The Wii U has three cores. The thread with the lower number goes first.
 | GKCrypt (2) | 12 | Prepare the keys |
 | Session, control, resends, feedback, congestion | 14 | The rest of the library |
 | Main | 16 | Menus, GamePad, drawing |
+| Updater | 20 | Only while looking for a version or downloading it |
 | Log | 24 | Writes the log to the SD card every 250 ms |
 
 Chiaki's callbacks (`video_sample_cb`, `audio_frame_cb`, `event_cb`, `regist_cb`) are called from its threads. They only leave data for the main thread, which picks it up in
@@ -263,6 +296,7 @@ Chiaki's callbacks (`video_sample_cb`, `audio_frame_cb`, `event_cb`, `regist_cb`
 
 - The session's keys come from the PIN and an ECDH exchange. Everything is signed and encrypted by Chiaki's protocol, the same as Sony's client.
 - The console has no system random generator we know of. `src/wiiu_entropy.c` makes the numbers from timing variations mixed with SHA-512. Reasonable for playing at home; it is not a certified generator.
+- Updates come through HTTPS with the certificate checked, and have to match the SHA-256 that GitHub publishes. They are not signed by anybody else: whoever controls the repository controls the updates.
 - The log at its normal level does not contain the account ID, PIN, passcode or the keys of the consoles. The detailed one (2) may.
 
 ### Source map
@@ -283,12 +317,16 @@ Chiaki's callbacks (`video_sample_cb`, `audio_frame_cb`, `event_cb`, `regist_cb`
 | `app/proc.c` | HOME button and system messages |
 | `app/log.c` | Log, and crash report |
 | `app/selftest.c` | The self-test |
+| `app/update.c` | Looking for, downloading and installing a new version |
+| `app/https.c`, `app/ca_roots.c` | HTTPS client, and who it trusts |
+| `app/aroma.c` | Which file this was opened from, and letting go of it |
 | `src/wiiu_recv.c` | Receiving: alignment, buffer size, measurements |
 | `src/wiiu_addr.c` | IP addresses without the console's resolver |
 | `src/wiiu_entropy.c` | Random numbers |
 | `src/chiaki_wiiu_stubs.c` | Empty functions for what is not included (playing over the internet) |
 | `generated/` | Protocol messages made by nanopb from chiaki-ng's `takion.proto` |
 | `patches/` | Changes to chiaki-ng and mbedTLS |
+| `certs/` | Mozilla's list of certificate authorities, from [curl.se](https://curl.se/docs/caextract.html) |
 | `test/`, `tools/`, `meta/` | Tests, tools, icon and start-up pictures |
 
 The comments say *why*, not only what. Those of `gpu` and `texto` are in Spanish, as in GreenU, where they come from.
@@ -317,6 +355,13 @@ This has been done on macOS with devkitPPC r51 (GCC 16.2), wut 1.9.2 and the pac
 ## Making your own version
 
 Remember the licence: if you publish it, publish its source code too, under the same licence.
+
+**Change where it updates from. Do this first if you publish it**, or your users will be "updated" to this version: `UPDATE_REPO` in `app/update.h`. Then, for each version:
+
+1. Raise `APP_VERSION` in `app/app.h`, three numbers: `0.9.0`.
+2. Publish a release on GitHub with the tag `v0.9.0`, not as a draft, with `build/out/chiaki.wuhb` attached under that very name. Nothing else is needed: GitHub works out the SHA-256.
+
+A tag with anything else, like `v0.9.0-beta`, is never offered to anybody: useful for tests. To try the updater, build an older one: `APP_FLAGS='-DAPP_VERSION="0.0.1"' ./build.sh app`.
 
 **Change the buttons.** `input_game` in `app/input.c`, one `MAP(...)` line per button. The PlayStation ones are in chiaki-ng's `controller.h`.
 
@@ -352,7 +397,7 @@ git -C build/src/chiaki-ng diff -- lib > patches/chiaki-ng-wiiu.patch
 
 ## Testing without a console
 
-Most of the bugs were found without a Wii U. There are two sets of tests; both need `./build.sh` first and:
+Most of the bugs were found without a Wii U. There are three sets of tests; they need `./build.sh` first and:
 
 ```bash
 python3 -m venv .venv
@@ -362,14 +407,18 @@ python3 -m venv .venv
 **The menus, on a Mac.** `test/run.sh` compiles `app.c`, `ui.c` and the rest for the Mac, with simulated consoles and memory error detection, uses the app as a person would and leaves a picture of each
 screen in `build/test/shots` (`tools/screenshots.py` makes the one above).
 
+**The updater, on a Mac.** `test/update/run.sh` runs `update.c` and `https.c` against a made-up GitHub on the same computer that sends wrong certificates, files cut short or changed, redirections to other places,
+silence... With `real` at the end it also downloads the published version from the real one.
+
 **The real program, in an emulated processor.** `test/ppc/` runs the PowerPC code of `chiaki.elf` with [Unicorn](https://www.unicorn-engine.org). The console's system (threads, network, sound) and the PS4 are
-imitated in Python; nothing is sent to the network.
+imitated in Python; nothing is sent to the network, except by `actualizar.py`, which asks the real GitHub.
 
 ```bash
 cd test/ppc
 ../../.venv/bin/python pruebas.py  ../../build/out/chiaki.elf   # cryptography and packets, with Chiaki's own cases
 ../../.venv/bin/python vincular.py ../../build/out/chiaki.elf   # pairing, key exchange, error correction
 ../../.venv/bin/python app.py      ../../build/out/chiaki.elf   # the whole app: find, pair, play, bad Wi-Fi, leave
+../../.venv/bin/python actualizar.py ../../build/out/chiaki.elf # updating, from the menu to the file on the card
 ../../.venv/bin/python coste.py    ../../build/out/chiaki.elf   # how much work each packet is
 ```
 
@@ -384,7 +433,7 @@ If you add fields before `debug` in `AppConfig`, update `DEBUG_AT` in `app.py`.
 What cannot be tested like this: the picture on screen, the H.264 decoder, the sound heard and the real network.
 
 **On the console.** *Probar esta Wii U* tries the threads, loopback network, decoder, sound and Chiaki's unit tests, and notes each step in `pruebas.txt`. If it freezes, the last line starting with `empieza` is the
-culprit. In 0.2 it froze a real console; the likely cause is fixed but it has not been confirmed. Expect `gkcrypt` to be marked as failed: one of its cases imposes a fixed key, which Chiaki does not support with mbedTLS.
+culprit. With 0.8.0 it ends on a real console with everything right except `gkcrypt`, a false alarm: one of its cases imposes a key and Chiaki, with mbedTLS, replaced it with a random one. Fixed in 0.8.1.
 
 **Crashes.** The app prints `*** CRASH` with addresses through `OSReport` (and UDP, with `debug_host`). To turn them into function names, with the `chiaki.elf` of the same build:
 
@@ -413,8 +462,8 @@ those marked GreenU, which that project found on its own.
 | `elf2rpl` does not support thread-local variables | They are removed from munit |
 | It is big-endian, with no IPv6 | Chiaki was ready for the first. Empty types in `wiiu_compat.h` for the second |
 
-Three fixes in chiaki-ng's code may be useful outside the Wii U: an HMAC of 32 bytes written in 16 (`rpcrypt.c`, only with mbedTLS), acknowledgements with gaps that were ignored, and
-failed sends that left a gap in the numbering (`takion.c`).
+Four fixes in chiaki-ng's code may be useful outside the Wii U: an HMAC of 32 bytes written in 16 (`rpcrypt.c`, only with mbedTLS), `chiaki_ecdh_set_local_key` ignoring the key it is given (`ecdh.c`, only with
+mbedTLS; only the tests use it), acknowledgements with gaps that were ignored, and failed sends that left a gap in the numbering (`takion.c`).
 
 ## Known limits
 
