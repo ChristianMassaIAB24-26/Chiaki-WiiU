@@ -27,6 +27,8 @@
 #define HEADER_BUFFER_SIZE 4096
 
 static yuv_texture_t textures[NUM_BUFFERS];
+static size_t texture_bytes;      // memory of each one
+static VideoSize stream_size;     // of what is arriving
 static yuv_texture_t *latest;     // decoded, not yet displayed
 static yuv_texture_t *displayed;  // currently (or last) on screen
 static int current_index;
@@ -39,13 +41,22 @@ static size_t header_len;
 
 static void frame_callback(H264DecodeOutput *output) { (void) output; }
 
-static void create_yuv_textures(GX2Texture *yPlane, GX2Texture *uvPlane, uint32_t width, uint32_t height)
+static size_t picture_bytes(const VideoSize *s)
 {
+  return H264_FRAME_SIZE(H264_FRAME_PITCH(s->coded_width), s->coded_height);
+}
+
+// How the GPU has to read the pictures in t. Main thread.
+static void describe_texture(yuv_texture_t *t, const VideoSize *s)
+{
+  GX2Texture *yPlane = &t->yTex, *uvPlane = &t->uvTex;
+  void *image = yPlane->surface.image;
   memset(yPlane, 0, sizeof(GX2Texture));
   memset(uvPlane, 0, sizeof(GX2Texture));
 
-  // make sure the height is aligned properly for the output
-  height = H264_FRAME_HEIGHT(height);
+  // the decoder starts each line where the coded width says: the visible one is only used if it comes to the same
+  uint32_t width = H264_FRAME_PITCH(s->width) == H264_FRAME_PITCH(s->coded_width) ? s->width : s->coded_width;
+  uint32_t height = s->coded_height;
 
   yPlane->surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
   yPlane->surface.use = GX2_SURFACE_USE_TEXTURE;
@@ -75,13 +86,10 @@ static void create_yuv_textures(GX2Texture *yPlane, GX2Texture *uvPlane, uint32_
   GX2CalcSurfaceSizeAndAlignment(&uvPlane->surface);
   GX2InitTextureRegs(uvPlane);
 
-  size_t total = H264_FRAME_SIZE(H264_FRAME_PITCH(width), height);
-  yPlane->surface.image = memalign(H264_MEM_ALIGNMENT, total);
-  if (yPlane->surface.image) {
-    memset(yPlane->surface.image, 0, total);
-    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, yPlane->surface.image, total);
-    uvPlane->surface.image = (uint8_t *) yPlane->surface.image + yPlane->surface.imageSize;
-  }
+  yPlane->surface.image = image;
+  uvPlane->surface.image = (uint8_t *) image + yPlane->surface.imageSize;
+  t->v_max = (float) s->height / (float) s->coded_height;
+  t->described = *s;
 }
 
 bool video_init(uint32_t width, uint32_t height)
@@ -90,6 +98,10 @@ bool video_init(uint32_t width, uint32_t height)
   latest = displayed = NULL;
   current_index = 0;
   header_len = 0;
+  stream_size = (VideoSize) { width, height, (width + 15) & ~15u, H264_FRAME_HEIGHT(height) };
+  // The console may send another size. 720p always fits, so only a larger one than that and than what was asked does not.
+  const VideoSize hd = { 1280, 720, 1280, 720 };
+  texture_bytes = picture_bytes(&stream_size) > picture_bytes(&hd) ? picture_bytes(&stream_size) : picture_bytes(&hd);
 
   decoder = memalign(H264_MEM_ALIGNMENT, H264_MEM_REQUIREMENT);
   if (!decoder) {
@@ -134,14 +146,17 @@ bool video_init(uint32_t width, uint32_t height)
   }
 
   for (int i = 0; i < NUM_BUFFERS; i++) {
-    create_yuv_textures(&textures[i].yTex, &textures[i].uvTex, width, height);
-    if (!textures[i].yTex.surface.image) {
+    void *image = memalign(H264_MEM_ALIGNMENT, texture_bytes);
+    textures[i].yTex.surface.image = image;
+    if (!image) {
       fprintf(stderr, "video: not enough memory for textures\n");
       return false;
     }
+    memset(image, 0, texture_bytes);
+    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, image, texture_bytes);
+    describe_texture(&textures[i], &stream_size);
 
-    res = H264DECCheckMemSegmentation(textures[i].yTex.surface.image,
-                                      H264_FRAME_SIZE(H264_FRAME_PITCH(width), H264_FRAME_HEIGHT(height)));
+    res = H264DECCheckMemSegmentation(image, texture_bytes);
     if (res != 0) {
       fprintf(stderr, "video: invalid texture memory segmentation 0x%07X\n", res);
       return false;
@@ -236,6 +251,15 @@ bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool fr
     app_log("video: sample #%u %u bytes sps=%d pps=%d slice=%d idr=%d lost=%d recovered=%d", (unsigned) g_stats.video_samples,
             (unsigned) buf_size, has_sps, has_pps, has_slice, has_idr, (int) frames_lost, (int) frame_recovered);
 
+  VideoSize size;
+  if (has_sps && !sps_size(buf, buf_size, &size)) {
+    app_log("video: the size in the stream header is not understood, %ux%u is assumed", stream_size.width, stream_size.height);
+  } else if (has_sps && memcmp(&size, &stream_size, sizeof(size)) != 0) {
+    app_log("video: the console sends %ux%u (coded %ux%u)%s", size.width, size.height, size.coded_width, size.coded_height,
+            picture_bytes(&size) > texture_bytes ? ": too large, it will not be shown" : "");
+    stream_size = size;
+  }
+
   // Chiaki delivers the stream header (SPS/PPS) as a sample of its own. Keep it and
   // prepend it to keyframes that do not carry parameter sets themselves.
   if (!has_slice) {
@@ -243,6 +267,11 @@ bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool fr
       memcpy(header_buffer, buf, buf_size);
       header_len = buf_size;
     }
+    return true;
+  }
+
+  if (picture_bytes(&stream_size) > texture_bytes) {  // the decoder would write past the end of the texture
+    g_stats.video_dropped++;
     return true;
   }
 
@@ -292,6 +321,7 @@ bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool fr
     app_log("video: first frame decoded (%u bytes, result 0x%x)", (unsigned) total, res);
 
   OSFastMutex_Lock(&frame_mutex);
+  target->size = stream_size;
   latest = target;
   OSFastMutex_Unlock(&frame_mutex);
   return true;
@@ -306,5 +336,7 @@ yuv_texture_t *video_take_frame(void)
     displayed = t;
   }
   OSFastMutex_Unlock(&frame_mutex);
+  if (t && memcmp(&t->size, &t->described, sizeof(t->size)) != 0)
+    describe_texture(t, &t->size);
   return t;
 }

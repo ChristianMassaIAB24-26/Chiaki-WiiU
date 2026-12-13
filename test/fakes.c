@@ -148,7 +148,7 @@ bool fake_picture, fake_selftest_done;
 UiInput fake_input;
 float fake_leaving;
 int fake_home_enabled = 1;
-static yuv_texture_t picture;
+yuv_texture_t fake_texture = { .size = { 1280, 720, 1280, 720 } };
 static char problem[160];
 
 void app_log(const char *fmt, ...)
@@ -171,7 +171,7 @@ const char *selftest_summary(void) { return "Todas las pruebas han salido bien";
 bool video_init(uint32_t w, uint32_t h) { (void) w; (void) h; return true; }
 void video_fini(void) {}
 bool video_sample_cb(uint8_t *b, size_t n, int32_t l, bool r, void *u) { (void) b; (void) n; (void) l; (void) r; (void) u; return true; }
-yuv_texture_t *video_take_frame(void) { if (!fake_picture) return NULL; fake_picture = false; return &picture; }
+yuv_texture_t *video_take_frame(void) { if (!fake_picture) return NULL; fake_picture = false; return &fake_texture; }
 void audio_settings_cb(uint32_t c, uint32_t r, void *u) { (void) c; (void) r; (void) u; }
 void audio_frame_cb(int16_t *b, size_t n, void *u) { (void) b; (void) n; (void) u; }
 void audio_stop(void) {}

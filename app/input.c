@@ -11,13 +11,27 @@
 #define GAMEPAD_TOUCH_WIDTH 1280
 #define GAMEPAD_TOUCH_HEIGHT 720
 
+// The GamePad's screen does not know how hard it is pressed, so the click of the touchpad is told from how it is touched.
+// Same gestures and times as Chiaki for Android.
+#define CLICK_MAX_MOVE 48       // in 1280x720, about 5 mm: beyond this it is a swipe, never a click
+#define CLICK_MS 200            // how long the click of a tap lasts
+#define CLICK_HOLD_MS 500       // a finger that stays still this long keeps it pressed
+
 #define HOME_HOLD_MS 3000
 #define COMBO_HOLD_MS 1500  // - and + together, as in GreenU
 
 static VPADStatus pad;
 static VPADTouchData touch;
 static bool was_touched;
-static int8_t touch_id = -1;
+static bool finger;  // there is one on the screen, even if this time its place could not be read
+static int finger_x, finger_y;
+static struct {
+  int8_t id;            // Chiaki's, -1 = none
+  int start_x, start_y;
+  bool moved, pressed;
+  uint64_t since;
+  uint64_t tapped_at;   // not 0: the finger is gone and the click of the tap is being sent
+} pad_touch = { .id = -1 };
 static uint64_t home_since, combo_since;
 
 void input_init(void)
@@ -28,7 +42,8 @@ void input_init(void)
 void input_set_playing(bool playing)
 {
   VPADSetTVMenuInvalid(VPAD_CHAN_0, playing);
-  touch_id = -1;
+  memset(&pad_touch, 0, sizeof(pad_touch));
+  pad_touch.id = -1;
   home_since = combo_since = 0;
 }
 
@@ -48,8 +63,13 @@ void input_read(void)
   }
   memset(&touch, 0, sizeof(touch));
   VPADGetTPCalibratedPointEx(VPAD_CHAN_0, VPAD_TP_1280X720, &touch, &pad.tpNormal);
-  if (!pad.tpNormal.touched || touch.validity != VPAD_VALID)
+  finger = pad.tpNormal.touched;
+  if (!finger || touch.validity != VPAD_VALID) {
     touch.touched = 0;
+  } else {
+    finger_x = touch.x;
+    finger_y = touch.y;
+  }
 }
 
 static uint32_t menu_bits(uint32_t b)
@@ -98,6 +118,58 @@ static float hold_progress(bool held, uint64_t *since, uint64_t now, uint64_t to
     *since = now ? now : 1;
   float p = (float) (now - *since) / (float) total;
   return p > 1.0f ? 1.0f : p;
+}
+
+static void end_touch(ChiakiControllerState *s)
+{
+  chiaki_controller_state_stop_touch(s, (uint8_t) pad_touch.id);
+  pad_touch.id = -1;
+  pad_touch.pressed = false;
+  pad_touch.tapped_at = 0;
+}
+
+// The whole screen is the touchpad of the controller. Sliding only touches; a tap is a click where it was tapped; keeping the
+// finger still keeps it pressed until it is lifted, also if it then slides. Returns whether it is pressed.
+static bool game_touchpad(ChiakiControllerState *s, uint64_t now)
+{
+  if (pad_touch.tapped_at) {
+    if (!finger && now - pad_touch.tapped_at < CLICK_MS)
+      return true;
+    end_touch(s);
+    return false;  // a new finger waits for the next frame: Chiaki loses a touch that begins in the same one another ends
+  }
+
+  if (!finger) {
+    if (pad_touch.id < 0)
+      return false;
+    if (pad_touch.pressed || pad_touch.moved) {
+      end_touch(s);
+      return false;
+    }
+    pad_touch.tapped_at = now ? now : 1;  // the touch stays for as long as its click: a game looks at where it was
+    return true;
+  }
+
+  if (pad_touch.id < 0 && !touch.touched)
+    return false;  // nobody knows where yet
+  int x = finger_x * PS_TOUCHPAD_MAX_X / GAMEPAD_TOUCH_WIDTH, y = finger_y * PS_TOUCHPAD_MAX_Y / GAMEPAD_TOUCH_HEIGHT;
+  x = x < 0 ? 0 : x >= PS_TOUCHPAD_MAX_X ? PS_TOUCHPAD_MAX_X - 1 : x;
+  y = y < 0 ? 0 : y >= PS_TOUCHPAD_MAX_Y ? PS_TOUCHPAD_MAX_Y - 1 : y;
+  if (pad_touch.id < 0) {
+    pad_touch.id = chiaki_controller_state_start_touch(s, (uint16_t) x, (uint16_t) y);
+    pad_touch.start_x = finger_x;
+    pad_touch.start_y = finger_y;
+    pad_touch.moved = pad_touch.pressed = false;
+    pad_touch.since = now;
+    return false;
+  }
+  chiaki_controller_state_set_touch_pos(s, (uint8_t) pad_touch.id, (uint16_t) x, (uint16_t) y);
+  int dx = finger_x - pad_touch.start_x, dy = finger_y - pad_touch.start_y;
+  if (dx * dx + dy * dy > CLICK_MAX_MOVE * CLICK_MAX_MOVE)
+    pad_touch.moved = true;
+  if (!pad_touch.moved && now - pad_touch.since >= CLICK_HOLD_MS)
+    pad_touch.pressed = true;
+  return pad_touch.pressed;
 }
 
 float input_game(ChiakiControllerState *s, bool swap_buttons)
@@ -150,23 +222,9 @@ float input_game(ChiakiControllerState *s, bool swap_buttons)
   s->right_x = stick_axis(pad.rightStick.x, false);
   s->right_y = stick_axis(pad.rightStick.y, true);
 
-  // The touch screen acts as the touchpad: a finger down is a touch (and a click).
-  if (touch.touched) {
-    uint16_t x = (uint16_t) ((uint32_t) touch.x * PS_TOUCHPAD_MAX_X / GAMEPAD_TOUCH_WIDTH);
-    uint16_t y = (uint16_t) ((uint32_t) touch.y * PS_TOUCHPAD_MAX_Y / GAMEPAD_TOUCH_HEIGHT);
-    if (x >= PS_TOUCHPAD_MAX_X) x = PS_TOUCHPAD_MAX_X - 1;
-    if (y >= PS_TOUCHPAD_MAX_Y) y = PS_TOUCHPAD_MAX_Y - 1;
-    if (touch_id < 0)
-      touch_id = chiaki_controller_state_start_touch(s, x, y);
-    else
-      chiaki_controller_state_set_touch_pos(s, (uint8_t) touch_id, x, y);
-    b |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
-  } else if (touch_id >= 0) {
-    chiaki_controller_state_stop_touch(s, (uint8_t) touch_id);
-    touch_id = -1;
-  }
-
   uint64_t now = OSTicksToMilliseconds(OSGetTime());
+  if (game_touchpad(s, now))
+    b |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
   const uint32_t leave = VPAD_BUTTON_MINUS | VPAD_BUTTON_PLUS;
   bool combo = (h & leave) == leave;
   if (combo)

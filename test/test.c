@@ -293,6 +293,86 @@ static void test_saved_and_wake(void)
   CHECK(ui_at_home());
 }
 
+static void put_bits(uint8_t *b, int *at, unsigned v, int n) { while (n-- > 0) { b[*at >> 3] |= (uint8_t) ((v >> n & 1) << (7 - (*at & 7))); (*at)++; } }
+static void put_ue(uint8_t *b, int *at, unsigned v) { int n = 0; while ((v + 1) >> (n + 1)) n++; put_bits(b, at, 0, n); put_bits(b, at, v + 1, n + 1); }
+
+static void test_picture_size(void)
+{
+  printf("the size of the picture, from the stream's header\n");
+  VideoSize s;
+  // a real one, from Chiaki's own tests
+  static const uint8_t REAL[] = { 0, 0, 0, 1, 0x67, 0x4d, 0x40, 0x32, 0x91, 0x8a, 0x01, 0xe0, 0x08, 0x9f, 0x97, 0x01, 0x6a, 0x02, 0x02, 0x02, 0x80,
+    0x00, 0x03, 0xe9, 0x00, 0x01, 0xd4, 0xc0, 0x44, 0xd0, 0xf1, 0xf1, 0x50, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80 };
+  CHECK(sps_size(REAL, sizeof(REAL), &s) && s.width == 1920 && s.height == 1080 && s.coded_width == 1920 && s.coded_height == 1088);
+  // high profile with its own scaling lists, interlaced, 854x480
+  uint8_t b[64] = { 0, 0, 1, 0x67, 100, 0, 31 };
+  int at = 7 * 8;
+  put_ue(b, &at, 0); put_ue(b, &at, 1); put_ue(b, &at, 0); put_ue(b, &at, 0); put_bits(b, &at, 1, 2);
+  put_bits(b, &at, 1, 1); for (int i = 0; i < 16; i++) put_ue(b, &at, 0);  // the first list, all equal
+  put_bits(b, &at, 0, 7);
+  put_ue(b, &at, 0); put_ue(b, &at, 2); put_ue(b, &at, 1); put_bits(b, &at, 0, 1);
+  put_ue(b, &at, 53); put_ue(b, &at, 14); put_bits(b, &at, 0, 3); put_bits(b, &at, 1, 1);  // 54 x 15 x 2 blocks
+  put_ue(b, &at, 0); put_ue(b, &at, 5); put_ue(b, &at, 0); put_ue(b, &at, 0);
+  CHECK(sps_size(b, sizeof(b), &s) && s.width == 854 && s.height == 480 && s.coded_width == 864 && s.coded_height == 480);
+  // cut short or damaged: no crash, and nothing absurd (the memory checks of this build look at it)
+  int wrong = 0;
+  for (size_t n = 0; n < 22; n++) {
+    uint8_t *cut = malloc(n + 1);
+    memcpy(cut, REAL, n);
+    wrong += sps_size(cut, n, &s) && (s.width != 1920 || s.height != 1080);  // enough of it is enough
+    free(cut);
+  }
+  srand(1);
+  for (int i = 0; i < 200000; i++) {
+    uint8_t *bad = malloc(sizeof(REAL));
+    memcpy(bad, i & 1 ? REAL : b, sizeof(REAL));
+    for (int k = rand() % 8; k >= 0; k--)
+      bad[(i & 1 ? 5 : 4) + rand() % (sizeof(REAL) - 5)] = (uint8_t) rand();
+    if (sps_size(bad, sizeof(REAL), &s))
+      wrong += !s.width || !s.height || s.width > s.coded_width || s.height > s.coded_height || s.coded_width > 4096 || s.coded_height > 8192;
+    free(bad);
+  }
+  CHECK(!wrong);
+}
+
+static void test_gamepad_size(void)
+{
+  printf("the resolution of the GamePad's screen\n");
+  net[0] = (FakeConsole) { .ip = "192.168.1.50", .name = "PS4-123", .id = "a1b2c3d4e5f6", .version = "14020001", .on = true };
+  restart("host=192.168.1.50\ntarget=ps4_10\nregist_key=99aabbcc\nrp_key=0102030405060708090a0b0c0d0e0f10\n", false);
+  run(1200);
+  press(UI_PLUS);
+  press(UI_LEFT); press(UI_LEFT);  // 720 -> 540 -> 480
+  shot("46_resolucion_gamepad");
+  CHECK(has(CONFIG_PATH, "resolution=480"));
+  press(UI_B);
+  press(UI_A);
+  run(100);
+  CHECK(play.running && play.info.video_profile.width == 854 && play.info.video_profile.height == 480 && play.info.video_profile.bitrate == 3000);
+  fake_texture.size = (VideoSize) { 854, 480, 864, 480 };
+  fake_picture = true;
+  run(1500);
+  fake_leaving = 1.0f; run(50); fake_leaving = 0.0f;
+  CHECK(ui_at_home());
+  shot("47_acepta_480");
+  press(UI_A);
+  run(100);
+  fake_texture.size = (VideoSize) { 960, 540, 960, 544 };
+  fake_picture = true;
+  run(1500);
+  fake_leaving = 1.0f; run(50); fake_leaving = 0.0f;
+  CHECK(ui_at_home());
+  shot("48_envia_otra");
+  press(UI_A);
+  run(100);
+  session_quit(CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED, "Server shutting down");
+  run(50);
+  shot("49_no_acepta_480");
+  press(UI_A);
+  CHECK(ui_at_home());
+  fake_texture.size = (VideoSize) { 1280, 720, 1280, 720 };
+}
+
 static void test_options(void)
 {
   printf("options\n");
@@ -536,6 +616,7 @@ int main(int argc, char **argv)
   puts(info);
 
   test_account_ids();
+  test_picture_size();
   test_first_time();
   test_pairing("0123456789abcdef", "04_id_hexadecimal");
   pairing_end(CHIAKI_REGIST_EVENT_TYPE_FINISHED_CANCELED);
@@ -547,6 +628,7 @@ int main(int argc, char **argv)
   test_options();
   test_several();
   test_old_config();
+  test_gamepad_size();
   test_update();
   app_stop();
   printf("%d checks, %d failed\n", checks, failed);

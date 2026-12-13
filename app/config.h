@@ -23,7 +23,7 @@ typedef struct AppConfig_s {
   char online_id[40];     // PS4 firmware < 7.0 only
   char login_pin[16];     // console login passcode; when empty the app asks for it
   // Stream
-  int resolution;         // 360, 540, 720 or 1080
+  int resolution;         // 360, 480 (the GamePad's), 540, 720 or 1080
   int fps;                // 30 or 60
   unsigned bitrate;       // kbps, 0 = preset default
   bool audio;

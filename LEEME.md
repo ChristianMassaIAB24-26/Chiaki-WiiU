@@ -8,8 +8,8 @@ decodificador H.264 de la propia Wii U. La imagen sale en la tele y en el GamePa
 
 ![Los menús: consola encontrada, PIN, varias consolas y opciones](docs/images/menus.png)
 
-> **Esto es una versión preliminar (pre-release).** Funciona en el único caso en que se ha probado. Si el tuyo es otro, serás la primera
-> persona en probarlo: [cuéntanos qué tal](../../issues).
+> **Versión 1.0.** Se puede jugar en el único caso en que se ha probado: una Wii U con una PS4 Slim con jailbreak. Si el tuyo es otro, serás la primera
+> persona en probarlo: mira [qué está probado](#qué-está-probado) y [cuéntanos qué tal](../../issues).
 
 **Índice:** [Qué está probado](#qué-está-probado) · [Instalar](#instalar) · [Tu ID de cuenta](#tu-id-de-cuenta) · [Vincular](#vincular) ·
 [Jugar](#jugar) · [Opciones](#opciones) · [Actualizar](#actualizar) · [Si algo falla](#si-algo-falla) · [**Cómo funciona**](#cómo-funciona) · [**Compilar**](#compilar) ·
@@ -27,6 +27,7 @@ decodificador H.264 de la propia Wii U. La imagen sale en la tele y en el GamePa
 | PS5, con o sin jailbreak | Sin probar. Mira los [límites conocidos](#límites-conocidos) |
 | PS4 con firmware anterior a 8.0 | Sin probar |
 | Encender la consola desde reposo, código de acceso de la consola, 1080p | Hecho, pero probado solo con una consola simulada |
+| La resolución del GamePad (854x480) y los gestos del panel táctil (nuevo en la 1.0) | Probado solo con una consola simulada |
 | Actualizar desde la app (desde la 0.8.1) | Probado con el GitHub de verdad desde una Wii U simulada; todavía no en una consola |
 
 Solo en tu **red local**. No incluye jugar por internet.
@@ -35,7 +36,7 @@ Solo en tu **red local**. No incluye jugar por internet.
 
 Necesitas una Wii U con Aroma, y la PlayStation y la Wii U en la misma red.
 
-1. Descarga `Chiaki-WiiU-v0.8.1.zip` de [Releases](../../releases) y descomprímelo en la raíz de la tarjeta SD. Debe quedarte
+1. Descarga `Chiaki-WiiU-v1.0.0.zip` de [Releases](../../releases) y descomprímelo en la raíz de la tarjeta SD. Debe quedarte
    `SD:/wiiu/apps/chiaki/chiaki.wuhb`.
 2. Abre **Chiaki Wii U** en el menú de la Wii U.
 
@@ -109,7 +110,7 @@ Desde entonces, basta con elegir la consola y pulsar A. Si está en reposo, la a
 | Sticks y su pulsación | Sticks, L3 / R3 |
 | + / − | Options / Share |
 | TV, o L + R + ZL + ZR a la vez | Botón PS |
-| Pantalla táctil | Panel táctil (tocar también cuenta como pulsarlo) |
+| Pantalla táctil | Panel táctil: toda la pantalla es el panel. Deslizar = tocarlo; **un toque = pulsarlo**, en ese sitio; dejar el dedo quieto medio segundo = mantenerlo pulsado |
 | **Mantener − y + durante 1,5 s**, o HOME 3 s | Volver a la lista de consolas |
 
 En los menús: cruceta, stick o tocar para moverte, A para elegir, B para volver, **Y** vincula otra vez una consola, **X** dos veces la olvida y **+** abre las opciones.
@@ -120,7 +121,7 @@ Todavía no hay sensor de movimiento, vibración ni otros mandos.
 
 | Opción | Qué es | Consejo |
 | --- | --- | --- |
-| Resolución | 360p, 540p, 720p o 1080p (1080p solo en PS4 Pro y PS5) | 720p |
+| Resolución | 360p, GamePad (854x480), 540p, 720p o 1080p (1080p solo en PS4 Pro y PS5) | 720p. [Sobre la del GamePad](#la-resolución-del-gamepad) |
 | Imágenes por segundo | 30 o 60 | Empieza con 30 |
 | Calidad (bitrate) | Automática: 2 / 3,5 / 5 / 8 Mbps según la resolución, y la mitad más a 60 | Automática |
 | Sonido | Por la tele y por el GamePad | |
@@ -129,6 +130,11 @@ Todavía no hay sensor de movimiento, vibración ni otros mandos.
 | Registro para depurar | Escribe `chiaki.log` en la SD | Actívalo cuando algo falle |
 | Probar esta Wii U | Prueba la red, el vídeo, el sonido y el cifrado | No hace falta para jugar |
 | Buscar actualizaciones | Mira si hay una versión nueva y la instala si dices que sí | [Más abajo](#actualizar) |
+
+#### La resolución del GamePad
+
+La pantalla del GamePad es de 854x480. Pedir justo eso ahorra Wi-Fi si solo miras el GamePad; en la tele se ve peor que 720p. **Es un experimento**: los programas de Sony solo piden 360p, 540p, 720p y 1080p, y quien
+decide es la consola. Puede aceptarla, enviar otra (la app se adapta y te lo dice al salir) o cortar la conexión: entonces usa 540p, la más parecida. Si la pruebas, [cuéntanos cuál de las tres ha sido](../../issues).
 
 **La Wi-Fi importa más que todo lo demás.** La Wii U solo tiene 2,4 GHz. Conecta la PlayStation al router por cable o, si no puedes, a su red de 5 GHz: si las dos usan 2,4 GHz, cada
 imagen pasa dos veces por el mismo aire.
@@ -251,13 +257,14 @@ stateDiagram-v2
    prepara antes).
 3. Con la imagen completa, o reparada con FEC, la librería llama a `video_sample_cb` (`decode.c`). Si no se puede reparar, se avisa a la consola y se le pide una imagen entera (IDR).
 4. `video_sample_cb` la copia a memoria alineada, le pone delante la cabecera si es un IDR y se la da al **decodificador por hardware** (`H264DECExecute`). Sale una textura en formato NV12.
+   El tamaño se lee de la cabecera del vídeo (`sps.c`), no se da por bueno el que se pidió: decide la consola. Una imagen que no cabe en la memoria reservada (720p, o más si se pidió más) no se decodifica.
 5. Hay tres texturas: la que está en pantalla, la más nueva y la que se está decodificando. Si llegan dos entre dos refrescos, solo se ve la última: menos retraso.
 6. El **hilo principal** la coge en su siguiente cuadro (`video_take_frame`) y `gpu.c` la dibuja en las dos pantallas. Un shader pasa de NV12 a RGB.
 
 **El sonido**: Opus decodifica bloques de 10 ms a 48 kHz. `audio_ax.c` los escribe en dos búferes circulares (izquierdo y derecho) que dos voces AX reproducen en bucle. Cada 3 ms, una
 función mira por dónde va la reproducción, borra lo que ya ha sonado y, si los datos llegaron tarde, deja 15 ms de silencio. Si hay más de 200 ms esperando, se descarta lo que llega, para que no crezca el retraso.
 
-**Los botones**: `input_read` lee el GamePad una vez por cuadro, `input_game` lo convierte en un `ChiakiControllerState` y la librería lo envía cuando cambia. Los cambios de botones se
+**Los botones**: `input_read` lee el GamePad una vez por cuadro, `input_game` lo convierte en un `ChiakiControllerState` y la librería lo envía cuando cambia. La pantalla no sabe con cuánta fuerza se aprieta, así que `game_touchpad` distingue tocar de pulsar por el gesto. Los cambios de botones se
 repiten en los paquetes siguientes, por si se pierde alguno.
 
 **Los menús** se dibujan con ese mismo shader: las letras y los rectángulos están en un atlas gris que hace de plano «Y», y la mezcla de GX2 pone el color. El texto lo dibuja FreeType con la
@@ -310,6 +317,7 @@ Las funciones que llama Chiaki (`video_sample_cb`, `audio_frame_cb`, `event_cb`,
 | `app/discover.c` | Buscar y encender consolas, sin bloquear |
 | `app/config.c` | `chiaki.conf` y los dos formatos del ID de cuenta |
 | `app/decode.c` | Decodificador H.264 y sus texturas |
+| `app/sps.c` | El tamaño de la imagen, de la cabecera del vídeo |
 | `app/gpu.c`, `app/texto.c` | Dibujo con GX2 y texto |
 | `app/audio_ax.c` | Sonido |
 | `app/input.c` | GamePad |
@@ -372,6 +380,8 @@ Una etiqueta con algo más, como `v0.9.0-beta`, no se ofrece a nadie: sirve para
 3. Úsalo en `app.c` con `cfg`. Documéntalo en `chiaki.conf.example`.
 
 **Traducirla.** Los textos están en `app/ui.c`, `app/app.c` y `target_name`, en `app/consoles.c`. Todavía no hay sistema de idiomas: una tabla de textos y una opción serían muy bienvenidas.
+
+**Cambiar los gestos del panel táctil.** `game_touchpad` y los valores `CLICK_...`, en `app/input.c`.
 
 **Cambiar la calidad de imagen.** `auto_bitrate` y `start_playing`, en `app/app.c`.
 

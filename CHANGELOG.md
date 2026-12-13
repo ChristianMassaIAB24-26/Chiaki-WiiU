@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+The first version that is not a pre-release.
+
+- **The touch screen behaves like the controller's touchpad.** Sliding only touches; a tap is a click; keeping the finger still keeps it pressed. Until now touching was always a click too.
+- New resolution: the GamePad's, 854x480. An experiment: the console may not accept it or send another one.
+- The app adapts to the size of the picture the console really sends, instead of trusting that it is the one asked for.
+
 ## 0.8.1 (pre-release)
 
 - **New: the app updates itself.** Options > *Buscar actualizaciones* asks GitHub for the newest release, downloads it, checks it and installs it. Only when asked to.

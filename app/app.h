@@ -21,7 +21,7 @@
 #include "ui.h"
 
 #ifndef APP_VERSION
-#define APP_VERSION "0.8.1"  // the same numbers as the release's tag: the updater compares them
+#define APP_VERSION "1.0.0"  // the same numbers as the release's tag: the updater compares them
 #endif
 
 // ---- logging and diagnostics (log.c, selftest.c) ---------------------------------
@@ -62,11 +62,21 @@ int selftest_failures(void);
 // ---- video decode (decode.c) ----------------------------------------------
 #define NUM_BUFFERS 3
 
+typedef struct {
+  unsigned width, height;              // what is seen
+  unsigned coded_width, coded_height;  // what the decoder writes: multiples of 16
+} VideoSize;
+bool sps_size(const uint8_t *buf, size_t size, VideoSize *out);  // sps.c
+
 typedef struct yuv_texture {
   GX2Texture yTex;
   GX2Texture uvTex;
+  VideoSize size;       // of the picture in it
+  VideoSize described;  // the one yTex and uvTex are made for
+  float v_max;          // how much of its height is seen
 } yuv_texture_t;
 
+// For the size asked to the console. If it sends another one, the pictures take that one.
 bool video_init(uint32_t width, uint32_t height);
 void video_fini(void);
 // Matches ChiakiVideoSampleCallback. Runs on a chiaki thread.

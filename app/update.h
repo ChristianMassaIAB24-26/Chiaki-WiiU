@@ -34,7 +34,7 @@ bool update_download(void);
 void update_cancel(void);            // goes to UPDATE_IDLE
 UpdateState update_state(void);
 int update_percent(void);            // -1 = not known yet
-const char *update_version(void);    // "0.8.2"
+const char *update_version(void);    // "1.0.0"
 const char *update_error(void);      // for the person
 const char *update_error_raw(void);  // the technical reason
 bool update_install(void);           // main thread: puts the new file in the place of the running one
@@ -42,4 +42,4 @@ void update_stop(void);              // when leaving the app
 
 // From the text GitHub answers: the newest release that can be installed. False if there is none.
 bool update_parse(const char *json, size_t size, Release *newest);
-bool update_parse_version(const char *s, int out[3]);  // "v0.8.1", and nothing after it
+bool update_parse_version(const char *s, int out[3]);  // "v1.0.0", and nothing after it

@@ -18,7 +18,7 @@
 #pin=12345678
 
 # --- Imagen, sonido y botones (en la app: botón +) -----------------------------------
-# Resolución: 360, 540, 720 (por defecto) o 1080. FPS: 30 (por defecto) o 60.
+# Resolución: 360, 480 (la pantalla del GamePad, 854x480; puede que la consola envíe otra), 540, 720 (por defecto) o 1080. FPS: 30 (por defecto) o 60.
 resolution=720
 fps=30
 # Bitrate en kbps; 0 o sin poner = automático según la resolución.

@@ -18,7 +18,7 @@ CF=(-arch "$(lipo -archs "$FT" | cut -d' ' -f1)" -g -O1 -fsanitize=address,undef
     -I"$T" -I"$T/shim" -I"$A" -I"$L/include" -I"$L/src" -I"$R/generated"
     -idirafter "$W/src/mbedtls/include" -idirafter "$PORTLIBS/include/freetype2"
     -idirafter "$PORTLIBS/include/opus")
-clang "${CF[@]}" "$T"/*.c "$A"/{app,ui,consoles,config,discover,texto}.c \
+clang "${CF[@]}" "$T"/*.c "$A"/{app,ui,consoles,config,discover,texto,sps}.c \
   "$L"/src/{discovery,base64,log,stoppipe,controller,time,thread,sock,http}.c \
   "$FT" -Wl,-headerpad_max_install_names -Wl,-rpath,"$(dirname "$FT")" -o "$OUT/test"
 install_name_tool -change "$(otool -D "$FT" | tail -1)" "@rpath/$(basename "$FT")" "$OUT/test" 2>/dev/null

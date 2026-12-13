@@ -1,5 +1,5 @@
 """A made-up PS4 for the simulation: discovery, pairing, session, control channel and stream (one client)."""
-import struct, os, base64, hashlib, random, hmac as H
+import struct, os, json, base64, hashlib, random, hmac as H
 from emu import *
 import vincular as V
 PIN, REGKEY, MORNING = 12345678, b'12345678', bytes(range(16))
@@ -36,7 +36,22 @@ def unpb(b):
         else: v = b[i:i + (4 if w == 5 else 8)]; i += len(v)
         o[k] = v
     return o
+# a real one, from Chiaki's tests: 1920x1080
 SPS = bytes.fromhex('00000001674d4032918a01e0089f97016a020202800003e90001d4c044d0f1f15000000001 68ee3c80'.replace(' ', ''))
+def sps(w, h):
+    """The stream header for another size: high profile, as a PS4 might send it."""
+    out = []
+    def u(v, n): out.extend(v >> i & 1 for i in reversed(range(n)))
+    def ue(v): n = (v + 1).bit_length(); u(0, n - 1); u(v + 1, n)
+    u(100, 8); u(0, 8); u(41, 8); ue(0); ue(1); ue(0); ue(0); u(0, 2); ue(4); ue(2); ue(1); u(0, 1); mw, mh = (w + 15) // 16, (h + 15) // 16; ue(mw - 1); ue(mh - 1); u(1, 1); u(1, 1)
+    cr, cb = mw * 16 - w, mh * 16 - h; u(bool(cr or cb), 1)
+    if cr or cb: ue(0); ue(cr // 2); ue(0); ue(cb // 2)
+    u(0, 1); u(1, 1); out += [0] * (-len(out) % 8)
+    raw = bytes(int(''.join(map(str, out[i:i + 8])), 2) for i in range(0, len(out), 8)); esc, z = bytearray(), 0
+    for c in raw:
+        if z >= 2 and c <= 3: esc.append(3); z = 0
+        esc.append(c); z = z + 1 if c == 0 else 0
+    return b'\0\0\0\1\x67' + bytes(esc) + SPS[-8:]
 IDR = bytes.fromhex('000000016588808 21f0049ee0329fff87f884644 7717e76db3ad3819745af151'.replace(' ', ''))
 PFR = bytes.fromhex('00000001419a04443f415bf465b43e1ad3a0281f83630ec2fc9d7ac7c47df918')
 
@@ -84,6 +99,7 @@ class Net(V.Net):
 
 class PS4:
     def __init__(s, elf, box):
+        s.size = None; s.header = SPS  # size: what it sends, whatever it is asked for
         s.x = Emu(elf); s.box = box; s.nonce = os.urandom(16); s.seen = []; s.bad = []; s.streams = {}; s.crypt = None; s.auth = None; s.senkusha = True
     def note(s, t): s.seen.append(t)
     def mem(s, b, n=0): p = s.x.alloc(max(len(b), n) + 64, 64); s.x.u.mem_write(p, bytes(b)); return p
@@ -189,7 +205,8 @@ class Stream:
             g = [s.p.x.alloc(4096), s.p.x.alloc(4096)]
             for q, i in zip(g, (3, 2)): assert s.p.x.call('chiaki_gkcrypt_init', q, 0, 0, i, s.p.mem(hk), s.p.mem(sec)) == 0
             s.gk_out, s.gk_in = g
-            s.p.box.at(0.05, lambda: s.data(pb((1, 13), (15, pb((1, pb((1, 1280), (2, 720), (3, SPS))), (2, bytes([2, 16]) + struct.pack('>III', 48000, 480, 1)))))))
+            asked = json.loads(s.p.spec)['streamResolutions'][0]['resolution']; w, h = s.p.size or (asked['width'], asked['height']); s.p.header = SPS if (w, h) == (1920, 1080) else sps(w, h)
+            s.p.box.at(0.05, lambda: s.data(pb((1, 13), (15, pb((1, pb((1, w), (2, h), (3, s.p.header))), (2, bytes([2, 16]) + struct.pack('>III', 48000, 480, 1)))))))
         elif k == 14: s.p.note('stream accepted'); s.playing = True; s.n = 0; s.p.box.at(0.05, s.tick)
         elif k == 8: s.p.note('client says goodbye'); s.playing = None
         elif k in (5, 25):

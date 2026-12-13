@@ -56,7 +56,8 @@ static bool selftest_by_hand;
 static struct {
   const yuv_texture_t *frame;
   bool frame_is_new;          // not sent to the GPU yet
-  float v_max;
+  unsigned asked_w, asked_h;  // what the console was asked for
+  unsigned width, height;     // what it sends; 0 = nothing yet
   uint64_t picture_since;
   float leaving;
   bool asking_pin;
@@ -250,7 +251,7 @@ static void event_cb(ChiakiEvent *event, void *user)
 
 static unsigned auto_bitrate(int resolution, int fps)
 {
-  unsigned kbps = resolution == 360 ? 2000 : resolution == 540 ? 3500 : resolution == 1080 ? 8000 : 5000;
+  unsigned kbps = resolution == 360 ? 2000 : resolution == 480 ? 3000 : resolution == 540 ? 3500 : resolution == 1080 ? 8000 : 5000;
   return fps == 60 ? kbps * 3 / 2 : kbps;
 }
 
@@ -267,10 +268,14 @@ static void start_playing(uint64_t now)
   ci.host = c->host;
   chiaki_connect_video_profile_preset(&ci.video_profile, preset,
                                       cfg.fps == 60 ? CHIAKI_VIDEO_FPS_PRESET_60 : CHIAKI_VIDEO_FPS_PRESET_30);
+  if (cfg.resolution == 480) {  // the GamePad's screen. Sony's own clients never ask for it: the console may send another
+    ci.video_profile.width = 854;
+    ci.video_profile.height = 480;
+  }
   ci.video_profile.codec = CHIAKI_CODEC_H264;  // the only one the Wii U decodes, also on PS5
   // Chiaki's own choice (10 Mbps for 720p) is for faster Wi-Fi than the Wii U's, which is also 2.4 GHz only.
   ci.video_profile.bitrate = cfg.bitrate ? cfg.bitrate : auto_bitrate(cfg.resolution, cfg.fps);
-  ci.video_profile_auto_downgrade = false;  // the decoder textures are sized for the requested profile
+  ci.video_profile_auto_downgrade = false;
   ci.audio_video_disabled = cfg.audio ? CHIAKI_NONE_DISABLED : CHIAKI_AUDIO_DISABLED;
   ci.packet_loss_max = 0.05;
   ci.enable_idr_on_fec_failure = true;
@@ -284,7 +289,8 @@ static void start_playing(uint64_t now)
 
   memset((void *) &g_stats, 0, sizeof(g_stats));
   memset(&play, 0, sizeof(play));
-  play.v_max = (float) height / (float) ((height + 15) & ~15u);
+  play.asked_w = width;
+  play.asked_h = height;
   play.stats_since = now;
   ev.quit = false;
   ev.login_pin = 0;
@@ -388,6 +394,11 @@ static void explain_end(uint64_t now)
     default:
       break;
   }
+  if (cfg.resolution == 480 && !play.height && ev.reason >= CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN) {
+    title = "No llegó ninguna imagen";
+    text = "Puede que esta consola no acepte la resolución del GamePad. Elige 540p en Opciones, que es la más parecida, y vuelve "
+           "a intentarlo.";
+  }
   char raw[320], problem[160];
   log_get_problem(problem, sizeof(problem));
   snprintf(raw, sizeof(raw), "%s%s%s%s%s", chiaki_quit_reason_string(ev.reason), ev.reason_text[0] ? " - " : "", ev.reason_text,
@@ -402,8 +413,8 @@ static void update_stats(uint64_t now)
     return;
   AppStats s = g_stats, *b = &play.stats_before;
   float sec = (float) ms / 1000.0f;
-  snprintf(play.stats, sizeof(play.stats), "%dp  recibidos %.0f  vistos %.0f fps  %.1f Mbps  errores %u  audio perdido %u",
-           cfg.resolution, (double) ((float) (s.video_samples - b->video_samples) / sec),
+  snprintf(play.stats, sizeof(play.stats), "%ux%u  recibidos %.0f  vistos %.0f fps  %.1f Mbps  errores %u  audio perdido %u",
+           play.width, play.height, (double) ((float) (s.video_samples - b->video_samples) / sec),
            (double) ((float) (s.frames_shown - b->frames_shown) / sec),
            (double) ((float) (s.video_bytes - b->video_bytes) * 8.0f / sec / 1e6f),
            (unsigned) (s.video_errors + s.video_dropped), (unsigned) s.audio_dropped);
@@ -450,10 +461,12 @@ static void play_step(uint64_t now)
   const yuv_texture_t *f = video_take_frame();
   if (f) {
     if (!play.frame) {
-      app_log("stream: first picture on screen");
+      app_log("stream: first picture on screen, %ux%u", f->size.width, f->size.height);
       play.picture_since = now;
     }
     play.frame = f;
+    play.width = f->size.width;
+    play.height = f->size.height;
     play.frame_is_new = true;
     g_stats.frames_shown++;
   }
@@ -468,6 +481,11 @@ static void play_step(uint64_t now)
       explain_end(now);
     else
       go_home(now);
+    if (!by_itself && play.height && play.height != play.asked_h) {
+      char t[120];
+      snprintf(t, sizeof(t), "La consola envió la imagen a %ux%u, no a %ux%u", play.width, play.height, play.asked_w, play.asked_h);
+      ui_notice(t, now);
+    }
   }
 }
 
@@ -769,7 +787,7 @@ void app_draw(uint64_t now)
     return;
   }
   if (play.frame)
-    gpu_video(play.frame, play.v_max, play.frame_is_new, 0, 0, GPU_ANCHO, GPU_ALTO);
+    gpu_video(play.frame, play.frame->v_max, play.frame_is_new, 0, 0, GPU_ANCHO, GPU_ALTO);
   play.frame_is_new = false;  // once is enough for both screens
   UiOverlay o = {
     .console = consoles_label(&consoles.c[current]),

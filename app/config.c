@@ -121,7 +121,7 @@ bool config_load(AppConfig *cfg, const char *path)
   }
   fclose(f);
 
-  if (cfg->resolution != 360 && cfg->resolution != 540 && cfg->resolution != 720 && cfg->resolution != 1080)
+  if (cfg->resolution != 360 && cfg->resolution != 480 && cfg->resolution != 540 && cfg->resolution != 720 && cfg->resolution != 1080)
     cfg->resolution = 720;
   if (cfg->fps != 30 && cfg->fps != 60)
     cfg->fps = 30;

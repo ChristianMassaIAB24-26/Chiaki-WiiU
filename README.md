@@ -8,8 +8,8 @@ library and the Wii U's own H.264 decoder. Picture on the TV and the GamePad at 
 
 ![The menus: console found, PIN, several consoles, options](docs/images/menus.png)
 
-> **This is a pre-release.** It works on the one setup it has been tried on. If yours is another one, you are the first to
-> test it: please [tell how it went](../../issues). The app's menus are in Spanish only for now.
+> **Version 1.0.** Playing works on the one setup it has been tried on: a Wii U with a jailbroken PS4 Slim. If yours is another one, you are the
+> first to test it: see [what has been tested](#what-has-been-tested) and please [tell how it went](../../issues). The app's menus are in Spanish only for now.
 
 **Contents:** [What has been tested](#what-has-been-tested) · [Install](#install) · [Your account ID](#your-account-id) ·
 [Pairing](#pairing) · [Playing](#playing) · [Options](#options) · [Updating](#updating) · [If something fails](#if-something-fails) ·
@@ -27,6 +27,7 @@ library and the Wii U's own H.264 decoder. Picture on the TV and the GamePad at 
 | PS5, with or without jailbreak | Not tested. See [known limits](#known-limits) |
 | PS4 firmware below 8.0 | Not tested |
 | Waking the console from rest mode, console passcode, 1080p | Written and tried only against a simulated console |
+| The GamePad's resolution (854x480) and the touchpad gestures (new in 1.0) | Tried only against a simulated console |
 | Updating from the app (since 0.8.1) | Tried with the real GitHub from a simulated Wii U, not yet on a console |
 
 Only on your **local network**. Playing over the internet is not included.
@@ -35,7 +36,7 @@ Only on your **local network**. Playing over the internet is not included.
 
 You need a Wii U with Aroma, and the PlayStation and the Wii U on the same network.
 
-1. Download `Chiaki-WiiU-v0.8.1.zip` from [Releases](../../releases) and unzip it onto the root of the SD card. You should end up
+1. Download `Chiaki-WiiU-v1.0.0.zip` from [Releases](../../releases) and unzip it onto the root of the SD card. You should end up
    with `SD:/wiiu/apps/chiaki/chiaki.wuhb`.
 2. Open **Chiaki Wii U** from the Wii U Menu.
 
@@ -110,7 +111,7 @@ From then on, choose the console and press A. If it is in rest mode, the app tri
 | Sticks, and pressing them | Sticks, L3 / R3 |
 | + / − | Options / Share |
 | TV, or L + R + ZL + ZR together | PS button |
-| Touch screen | Touchpad (touching is also a click) |
+| Touch screen | Touchpad: the whole screen is the pad. Slide = touch; **tap = click**, in that place; keep the finger still for half a second = keep it pressed |
 | **Hold − and + for 1.5 s**, or HOME for 3 s | Back to the list of consoles |
 
 In the menus: D-pad, stick or touch to move, A to choose, B to go back, **Y** pairs a console again, **X** twice forgets it, **+** opens the options.
@@ -121,7 +122,7 @@ There is no motion control, vibration or support for other controllers yet.
 
 | Option (as shown) | Meaning | Advice |
 | --- | --- | --- |
-| Resolución | 360p, 540p, 720p or 1080p (1080p only on PS4 Pro and PS5) | 720p |
+| Resolución | 360p, GamePad (854x480), 540p, 720p or 1080p (1080p only on PS4 Pro and PS5) | 720p. [About the GamePad's](#the-gamepads-resolution) |
 | Imágenes por segundo | 30 or 60 | Start with 30 |
 | Calidad (bitrate) | Automatic: 2 / 3.5 / 5 / 8 Mbps for each resolution, half as much again at 60 fps | Automatic |
 | Sonido | Sound on the TV and the GamePad | |
@@ -130,6 +131,12 @@ There is no motion control, vibration or support for other controllers yet.
 | Registro para depurar | Writes `chiaki.log` to the SD card | On when something fails |
 | Probar esta Wii U | Self-test: network, video, sound and cryptography | Not needed to play |
 | Buscar actualizaciones | Looks for a new version and installs it if you say yes | [See below](#updating) |
+
+#### The GamePad's resolution
+
+The GamePad's screen is 854x480. Asking for exactly that saves Wi-Fi if you only look at the GamePad; on the TV it looks worse than 720p. **It is an experiment**: Sony's clients only ask for 360p, 540p, 720p and
+1080p, and it is the console that decides. It may accept, send another size (the app adapts and tells you when you leave) or end the connection: then use 540p, the closest one. If you try it,
+[tell which one it was](../../issues).
 
 **The Wi-Fi matters more than anything else.** The Wii U only has 2.4 GHz. Connect the PlayStation to the router with a cable or, failing that, to its
 5 GHz network: if both are on 2.4 GHz, every picture crosses the same air twice.
@@ -252,13 +259,14 @@ stateDiagram-v2
    prepared in advance by another thread).
 3. With the frame complete, or repaired with FEC, the library calls `video_sample_cb` (`decode.c`). If it cannot be repaired, the console is told and a whole new picture (IDR) is asked for.
 4. `video_sample_cb` copies it to aligned memory, puts the stream header in front if it is an IDR, and gives it to the **hardware decoder** (`H264DECExecute`). The result is a texture in NV12 format.
+   The size is read from the stream header (`sps.c`), not taken from what was asked for: the console decides. A picture that does not fit in the memory set aside (720p, or more if more was asked for) is not decoded.
 5. There are three textures: the one on screen, the newest one, and the one being decoded. If two arrive between two refreshes, only the last is shown: less delay.
 6. The **main thread** takes it in its next frame (`video_take_frame`) and `gpu.c` draws it on both screens. A shader turns NV12 into RGB.
 
 **Sound**: Opus decodes 10 ms blocks at 48 kHz. `audio_ax.c` writes them to two circular buffers (left and right) that two AX voices play in a loop. Every 3 ms a callback looks at where
 the play head is, erases what has been heard and, if the data arrived late, leaves 15 ms of silence. More than 200 ms waiting are thrown away, to keep the delay down.
 
-**Buttons**: `input_read` reads the GamePad once per frame, `input_game` turns it into a `ChiakiControllerState` and the library sends it when it changes. Button events are repeated in
+**Buttons**: `input_read` reads the GamePad once per frame, `input_game` turns it into a `ChiakiControllerState` and the library sends it when it changes. The screen does not know how hard it is pressed, so `game_touchpad` tells touching from clicking by the gesture. Button events are repeated in
 the following packets in case one is lost.
 
 **The menus** are drawn with that same shader: the letters and rectangles are in a grey atlas used as the "Y" plane, and GX2's blending gives the colour. Text is drawn by FreeType with the console's own font.
@@ -310,6 +318,7 @@ Chiaki's callbacks (`video_sample_cb`, `audio_frame_cb`, `event_cb`, `regist_cb`
 | `app/discover.c` | Finding and waking consoles, without blocking |
 | `app/config.c` | `chiaki.conf` and the two formats of the account ID |
 | `app/decode.c` | H.264 decoder and its textures |
+| `app/sps.c` | The size of the picture, from the stream header |
 | `app/gpu.c`, `app/texto.c` | Drawing with GX2, text |
 | `app/audio_ax.c` | Sound |
 | `app/input.c` | GamePad |
@@ -372,6 +381,8 @@ A tag with anything else, like `v0.9.0-beta`, is never offered to anybody: usefu
 3. Use it in `app.c` through `cfg`. Document it in `chiaki.conf.example`.
 
 **Translate it.** The texts are in `app/ui.c`, `app/app.c` and `target_name` in `app/consoles.c`. There is no language system yet: a table of texts and an option would be very welcome.
+
+**Change the touchpad gestures.** `game_touchpad` and the `CLICK_...` values in `app/input.c`.
 
 **Change the picture quality.** `auto_bitrate` and `start_playing` in `app/app.c`.
 

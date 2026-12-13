@@ -510,7 +510,7 @@ static void draw_keyboard(uint64_t now)
 
 // ---- options ---------------------------------------------------------------------
 
-static const int RESOLUTIONS[] = { 360, 540, 720, 1080 };
+static const int RESOLUTIONS[] = { 360, 480, 540, 720, 1080 };
 static const unsigned BITRATES[] = { 0, 2000, 5000, 8000, 10000, 15000 };
 #define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
 
@@ -616,7 +616,7 @@ static void draw_options(void)
     texto(336, y + 9, 26, on ? WHITE : LIGHT, NAMES[i]);
     char v[64] = "";
     switch (i) {
-      case OPT_RESOLUTION: snprintf(v, sizeof(v), "<   %dp   >", cfg->resolution); break;
+      case OPT_RESOLUTION: snprintf(v, sizeof(v), cfg->resolution == 480 ? "<   GamePad (%dp)   >" : "<   %dp   >", cfg->resolution); break;
       case OPT_FPS: snprintf(v, sizeof(v), "<   %d   >", cfg->fps); break;
       case OPT_BITRATE:
         if (cfg->bitrate)
@@ -633,7 +633,10 @@ static void draw_options(void)
     }
     texto_derecha(950, y + 9, 26, on ? BLUE : GRAY, v);
   }
-  texto_parrafo(316, OPT_Y + OPT_ROWS * OPT_STEP + 8, 648, 20, GRAY, HELP[ui.option]);
+  const char *help = ui.option == OPT_RESOLUTION && cfg->resolution == 480
+    ? "854x480, la de la pantalla del GamePad. En pruebas: la consola decide si la acepta o envía otra."
+    : HELP[ui.option];
+  texto_parrafo(316, OPT_Y + OPT_ROWS * OPT_STEP + 8, 648, 20, GRAY, help);
 }
 
 // ---- the consoles ---------------------------------------------------------------------

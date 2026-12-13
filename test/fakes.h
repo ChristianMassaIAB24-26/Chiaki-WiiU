@@ -35,6 +35,7 @@ void session_event(ChiakiEvent *e);
 void session_quit(ChiakiQuitReason r, const char *text);
 
 extern bool fake_picture;      // the decoder has a new picture
+extern yuv_texture_t fake_texture;  // its size is what the console sends
 extern UiInput fake_input;
 extern float fake_leaving;
 extern bool fake_selftest_done;
