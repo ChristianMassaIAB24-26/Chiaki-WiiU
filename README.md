@@ -68,11 +68,47 @@ No PSN account or connection is needed on a PS4. Whether a local account can als
 **Not tested with this app yet**, but nothing in the protocol depends on the jailbreak: it is only used to read the ID. On a normal console the
 user has to be linked to a PSN account, and the ID is that account's. Two ways to get it, both with chiaki-ng's own tools:
 
-**With the chiaki-ng program (easiest).** On a computer, install [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng/releases) and
-open the window to register a console. Next to the *PSN Account-ID* field there are two buttons:
+**With the chiaki-ng program (easiest).** There is a script for each computer. Copy your line, paste it into the *Terminal* application (on Windows, *Command Prompt*) and press Enter. A menu
+appears that downloads [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng), opens it and tells you what to press.
 
-- **PSN Login**: you sign in on Sony's page and the field is filled in.
-- **Public Lookup**: finds it from your online ID, without a password. It asks a third-party website (psn.flipscreen.games).
+Mac with Apple Silicon (M1 or later), macOS 14 or later:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ChristianMassaIAB24-26/Chiaki-WiiU/main/tools/psn-id-mac-arm.sh && bash psn-id-mac-arm.sh
+```
+
+Mac with Intel, macOS 15 or later (it may not start on macOS 14):
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ChristianMassaIAB24-26/Chiaki-WiiU/main/tools/psn-id-mac-intel.sh && bash psn-id-mac-intel.sh
+```
+
+Windows 10 and 11:
+
+```bat
+curl -fsSLO https://raw.githubusercontent.com/ChristianMassaIAB24-26/Chiaki-WiiU/main/tools/psn-id-windows.bat && psn-id-windows.bat
+```
+
+Linux:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ChristianMassaIAB24-26/Chiaki-WiiU/main/tools/psn-id-linux.sh && bash psn-id-linux.sh
+```
+
+If you do not know which Mac you have, look in the Apple menu > *About This Mac*: it says "Chip Apple…" or "Processor… Intel". If you pick the wrong one, the script tells you which is yours. The four files
+are also in [Releases](../../releases/tag/v1.0.0); the Windows one opens with a double click.
+
+Option **2** of the menu deletes chiaki-ng and everything it left behind. To get the menu again another day, use the same line. It asks for no administrator rights and not for your password, and if
+you were already using chiaki-ng it leaves your settings alone. You stay signed in to Sony in your browser until you sign out.
+
+Really tried only on an Intel Mac, without going as far as signing in. The Mac ARM and Linux ones were tested by simulating the computer, and the Windows one **has not been run yet**. If it fails, [open an issue](../../issues).
+
+To do it by hand, install [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng/releases), press the gear and go to *Consoles > Register New*. Next to the
+*PSN Account-ID* field there are two buttons:
+
+- **PSN Login**: you sign in on Sony's page, in your browser. After that the page only says "redirect": copy its whole address, and in chiaki-ng press *Click to Paste URL* and
+  *Get Account ID*. Do not share that address.
+- **Public Lookup**: finds it from your online ID, without a password. It asks a third-party website (psn.flipscreen.games), and your PSN privacy settings have to let anyone search for you.
 
 Copy the text of the field, ending in `=`, and type it on the Wii U. You do not need to finish registering anything on the computer.
 

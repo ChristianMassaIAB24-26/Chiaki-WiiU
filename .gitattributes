@@ -1,0 +1,2 @@
+# cmd needs its line endings
+*.bat -text

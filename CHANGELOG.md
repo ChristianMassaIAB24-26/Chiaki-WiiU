@@ -7,6 +7,7 @@ The first version that is not a pre-release.
 - **The touch screen behaves like the controller's touchpad.** Sliding only touches; a tap is a click; keeping the finger still keeps it pressed. Until now touching was always a click too.
 - New resolution: the GamePad's, 854x480. An experiment: the console may not accept it or send another one.
 - The app adapts to the size of the picture the console really sends, instead of trusting that it is the one asked for.
+- Added to the release on 2026-12-13, for a computer: `psn-id-mac-arm.sh`, `psn-id-mac-intel.sh`, `psn-id-linux.sh` and `psn-id-windows.bat`. They download chiaki-ng, open it to get the PSN account ID, and delete it afterwards. The app is the same.
 
 ## 0.8.1 (pre-release)
 
